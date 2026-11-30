@@ -1271,14 +1271,21 @@ function syncDataFast() {
 
       // Connect to Destination
       const destSheet = destSS.getSheetByName(job.destTab);
-      
-      // Clear ONLY the area where data is about to be pasted
-      // This prevents old data from staying behind if the new pull is smaller
-      destSheet.getRange(job.destRow, job.destCol, destSheet.getLastRow() || 1, data[0].length).clearContent();
 
-      // Paste the fresh data
-      destSheet.getRange(job.destRow, job.destCol, data.length, data[0].length).setValues(data);
-      
+      // Cover the old area too, so leftover rows are blanked if the new pull is smaller.
+      const width = data[0].length;
+      const height = Math.max(data.length, destSheet.getLastRow() || 1);
+      const target = destSheet.getRange(job.destRow, job.destCol, height, width);
+      const next = data.concat(Array.from({ length: height - data.length }, () => new Array(width).fill('')));
+
+      // Writing unchanged data still makes Sheets recalculate every formula that reads
+      // ImportRanges (slowing the whole site), so only write when something changed.
+      if (sameGrid_(target.getValues(), next)) {
+        console.log(`Unchanged: ${job.sourceTab} (no write)`);
+        return;
+      }
+      target.setValues(next); // one write replaces the old clear + paste
+
       console.log(`Success: ${job.sourceTab} synced to ${job.destTab}`);
       
     } catch (e) {
@@ -1287,6 +1294,20 @@ function syncDataFast() {
   });
 
   console.log("Global Sync Finished: " + new Date());
+}
+
+// True when two equally sized value grids hold the same values (Dates compared by time).
+function sameGrid_(a, b) {
+  if (a.length !== b.length) return false;
+  for (var r = 0; r < a.length; r++) {
+    for (var c = 0; c < a[r].length; c++) {
+      var x = a[r][c], y = b[r][c];
+      if (x instanceof Date) x = x.getTime();
+      if (y instanceof Date) y = y.getTime();
+      if (x !== y) return false;
+    }
+  }
+  return true;
 }
 
 // //Function to check and display Vacations PDF
