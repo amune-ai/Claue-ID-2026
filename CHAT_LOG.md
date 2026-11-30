@@ -493,3 +493,43 @@ Found it at `/home/amune/ID 2027` (own CLAUDE.md, deploy.sh, tests, and Claude m
 
 **Claude**
 No code changes were pending; this chat-log entry committed and pushed. Live production version: `@59`.
+
+---
+
+## Session 2026-11-30 — Slowness investigation and sync fix
+
+**User**
+> Find where the whole project is slow and why; today everything takes a long time.
+
+**Claude**
+Used read-only diagnostics (`diagnoseSpeed`, `diagnoseFormulas`, `diagnoseVacationFormulas`, removed afterwards). Findings: spreadsheet open took up to **134 s**. `syncDataFast` runs on a **1-minute time trigger** and cleared and rewrote all 9 ImportRanges blocks every run, even when nothing changed. Recalculation is "On change", so every run recalculated the heavy formula chain in Vacation/EqrarAwdah (per-row MATCH over whole ImportRanges columns in BE/BF, a TODAY/FILTER chain in BJ–BQ, an O(n²) COUNTIFS in AC, INDEX/MATCH in AW–BC).
+
+**User**
+> Yes, start Step 1.
+
+**Claude**
+`syncDataFast` (Code.js ~1275–1287) now reads the destination block, compares it with the new data using a new `sameGrid_()` helper (Code.js ~1299–1311), and **writes nothing if unchanged**. Otherwise it does one `setValues` (replacing clear + paste) and blanks leftover rows. An offline test (fake SpreadsheetApp) covers unchanged, changed, shrink, and repeat. Triggers run HEAD code, so `clasp push` was enough. Commit `7d16e5a`.
+
+**User**
+> Executions all say "Unchanged". Open time: 302 ms, then 588 ms.
+
+**Claude**
+Confirmed: 134 s → about 0.3–0.6 s. Optional Step 2 (lighter Vacation formulas) is only needed if slowness returns when data really changes.
+
+**User**
+> Would moving the `syncDataFast` trigger from 1 to 5 minutes help?
+
+**Claude**
+A little: fewer runs and less of the 90 min/day trigger quota on free Gmail. The main win is already done. Change it in Triggers → edit → Minutes timer → Every 5 minutes; no code change needed.
+
+**User**
+> Apply the same modification to Project ID 2027.
+
+**Claude**
+Followed ID 2027's rules: `clasp pull` + diff (identical), same `syncDataFast`/`sameGrid_` change (ID 2027 Code.js 1505–1517, 1530–1541; `requireAdmin_` untouched and still lets triggers through), test passes, `./deploy.sh` → **ID 2027 @42**, pushed `amune-ai/ID-2027` commit `c6dbbf6`, live page verified.
+
+**User**
+> Save everything even our chats and push to my repo.
+
+**Claude**
+This entry committed and pushed. ID-2026 live web version stays `@59` (the sync fix runs from HEAD); ID 2027 live `@42`.
