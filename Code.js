@@ -73,28 +73,30 @@ function sameValue_(v, tz) {
   var s = String(v == null ? '' : v).trim().toLowerCase();
   return /^-?\d+(\.\d+)?$/.test(s) ? String(Number(s)) : s;
 }
-// row = the new row (A timestamp, B name, C ID, ...): compared from col C on. cancelCol = col holding "Submitted" when cancelled.
-function isDuplicate_(sheet, row, cancelCol) {
+// row = the new row (A timestamp, B name, C ID, ...): compared from col C on, or only on keyCols (1-based) when given.
+// cancelCol = col holding "Submitted" when cancelled.
+function isDuplicate_(sheet, row, cancelCol, keyCols) {
   var n = sheet.getLastRow() - 1;
   if (n < 1) return false;
   var tz = ss.getSpreadsheetTimeZone();
-  var want = row.slice(2).map(function (v) { return sameValue_(v, tz); });
+  var cols = keyCols || row.slice(2).map(function (_, i) { return i + 3; });
+  var want = cols.map(function (c) { return sameValue_(row[c - 1], tz); });
   var data = sheet.getRange(2, 1, n, Math.max(row.length, cancelCol || 0)).getValues();
   return data.some(function (r) {
     if (cancelCol && String(r[cancelCol - 1]).trim() === 'Submitted') return false;
-    for (var i = 0; i < want.length; i++) if (sameValue_(r[i + 2], tz) !== want[i]) return false;
+    for (var i = 0; i < cols.length; i++) if (sameValue_(r[cols[i] - 1], tz) !== want[i]) return false;
     return true;
   });
 }
 // Check + write as one step under the script lock, so two saves at the same moment can't both pass.
 // write(sheet) is optional (default appendRow); if it returns a value (e.g. 'LIMIT_REACHED') that is returned.
-// Returns true when saved, 'DUPLICATE' when not.
-function saveOnce_(sheetName, row, cancelCol, write) {
+// Returns true when saved, 'DUPLICATE' when not. keyCols: see isDuplicate_.
+function saveOnce_(sheetName, row, cancelCol, write, keyCols) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     var sheet = ss.getSheetByName(sheetName);
-    if (isDuplicate_(sheet, row, cancelCol)) return 'DUPLICATE';
+    if (isDuplicate_(sheet, row, cancelCol, keyCols)) return 'DUPLICATE';
     if (write) { var r = write(sheet); if (r !== undefined) return r; }
     else sheet.appendRow(row);
     SpreadsheetApp.flush();
@@ -498,10 +500,16 @@ function saveReturnNotice(obj) {
 
   let timestamp = new Date();
   let sheet = ss.getSheetByName('EqrarAwdah');
-  let lastRow = sheet.getRange("A:A").getValues().filter(String).length;
-  sheet.getRange(lastRow + 1, 1, 1, 24).setValues([
-    [timestamp].concat(vacRow.slice(1, 8), [obj.dueDate, obj.code], vacRow.slice(10, 24))
-  ]);
+  let lastRow;
+  let newRow = [timestamp].concat(vacRow.slice(1, 8), [obj.dueDate, obj.code], vacRow.slice(10, 24));
+  // Same person + same Code + same Due Date already filed -> nothing written, no PDF (user's rule 2026-12-02,
+  // replaces the earlier "duplicates append"; a corrected Due Date is still accepted). Only C/I/J are compared:
+  // the other columns are copies of the Vacation row and can change later (e.g. approval status).
+  let saved = saveOnce_('EqrarAwdah', newRow, null, function () {
+    lastRow = sheet.getRange("A:A").getValues().filter(String).length;
+    sheet.getRange(lastRow + 1, 1, 1, 24).setValues([newRow]);
+  }, [3, 9, 10]);
+  if (saved !== true) return saved;
 
   // Template placeholders are filled straight from the Vacation row (same indices as saveData3).
   let replacements = {
@@ -1079,7 +1087,20 @@ function getColumnAValues(sheet){
   return sheet.getRange(1, 1, lastRow, 1).getDisplayValues().map(function(r){ return r[0]; });
 }
 
-function setStatus(category, id, value1, value2, value3, value4, value5, value6, value7, value8, value9, value10) {
+// ===== Cancellation ticks =====
+// The page sends want = 'cancel' or 'undo' (from the row's current flag), so a re-send after a dropped
+// connection changes nothing instead of flipping the cancellation back. All three run under the lock,
+// so two ticks at the same moment can't both add a row. A call without want (old page) still toggles.
+function locked_(fn, args) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return fn.apply(null, args); } finally { lock.releaseLock(); }
+}
+function setStatus() { return locked_(setStatus_, arguments); }
+function setStatus2() { return locked_(setStatus2_, arguments); }
+function setStatus3() { return locked_(setStatus3_, arguments); }
+
+function setStatus_(category, id, value1, value2, value3, value4, value5, value6, value7, value8, value9, value10, want) {
   let sheetName = category == "Permission" ? "Cancellation Permission" :
                   category == "SickLeave" ? "Cancellation SickLeave" :
                   "CancellationVacation";
@@ -1087,6 +1108,8 @@ function setStatus(category, id, value1, value2, value3, value4, value5, value6,
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   var index = getColumnAValues(sheet); // only reads column A, not the whole sheet
   var position = index.indexOf(value1); // Find the position of value1 in that column
+  if (want === 'cancel' && position > -1) return "Data Submitted"; // already cancelled: nothing to add
+  if (want === 'undo' && position == -1) return "Data Deleted";    // already undone: nothing to delete
 
   if (position == -1) {
     // If not found, add a new row
@@ -1123,7 +1146,7 @@ function setStatus(category, id, value1, value2, value3, value4, value5, value6,
 
 };
 
-function setStatus2(category, id, value1, value2, value3, value4, value5, value6, value7, value8, value9, value10, value11) {
+function setStatus2_(category, id, value1, value2, value3, value4, value5, value6, value7, value8, value9, value10, value11, want) {
   let sheetName = category == "Permission" ? "Cancellation Permission" :
                   category == "SickLeave" ? "Cancellation SickLeave" :
                   "CancellationVacation";
@@ -1131,6 +1154,8 @@ function setStatus2(category, id, value1, value2, value3, value4, value5, value6
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   var index = getColumnAValues(sheet); // only reads column A, not the whole sheet
   var position = index.indexOf(value1); // Find the position of value1 in that column
+  if (want === 'cancel' && position > -1) return "Data Submitted"; // already cancelled: nothing to add
+  if (want === 'undo' && position == -1) return "Data Deleted";    // already undone: nothing to delete
 
   if (position == -1) {
     // If not found, add a new row
@@ -1165,7 +1190,7 @@ function setStatus2(category, id, value1, value2, value3, value4, value5, value6
   };
 };
 
-function setStatus3(category, id, value1, value2, value3, value4, value5, value6, value7, value8, value9, value10, value11, value12, value13) {
+function setStatus3_(category, id, value1, value2, value3, value4, value5, value6, value7, value8, value9, value10, value11, value12, value13, want) {
   let sheetName = category == "Permission" ? "Cancellation Permission" :
                   category == "SickLeave" ? "Cancellation SickLeave" :
                   "CancellationVacation";
@@ -1173,6 +1198,8 @@ function setStatus3(category, id, value1, value2, value3, value4, value5, value6
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   var index = getColumnAValues(sheet); // only reads column A, not the whole sheet
   var position = index.indexOf(value1); // Find the position of value1 in that column
+  if (want === 'cancel' && position > -1) return "Data Submitted"; // already cancelled: nothing to add
+  if (want === 'undo' && position == -1) return "Data Deleted";    // already undone: nothing to delete
 
   if (position == -1) {
     // If not found, add a new row

@@ -547,3 +547,17 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - index.html: new alreadySent() ("Already submitted ✓ Nothing was sent twice"), shown and the form cleared on 'DUPLICATE' for the 4 requests.
 - Not changed: Daily Duty Change (tile hidden), Cancellation, إعلام عودة (user chose "duplicates append" for it), the PDF uploads (they already upsert by Code), the existing duplicate rows.
 - New tests/duplicates.test.js (failed before the fix, passes after). New .claspignore (only Code.js, index.html, Tour.html, appsscript.json are pushed) so the test file never reaches Apps Script.
+
+---
+
+## 2026-12-02 — Cancellation + إعلام عودة duplicates (ported from ID 2027 @48)
+
+**User** (via the ID 2027 session)
+> Fix 1. Cancellation and 2. إعلام عودة (return notice) for both ID 2027 and ID 2026.
+> (Chose for إعلام عودة: refuse the same Code + same Due Date; a corrected Due Date is still accepted. This replaces the earlier "duplicates append" choice.)
+
+**Claude**
+- **Cancellation:** setStatus/2/3 toggled (tick = add, tick again = delete) with no lock. A re-send after a dropped connection silently UN-cancelled (the test proved it: a second "cancel" returned "Data Deleted"). Now public setStatus/2/3 run setStatus_/2_/3_ under the script lock (locked_), with a new last argument want = 'cancel' | 'undo' that is never acted on twice. A call without want (an old open page) still toggles. The page sends want from the row's cancel-flag cell (Permission cells[10], SickLeave [11], Vacation [13]) and updates that cell after success.
+- **إعلام عودة:** saveReturnNotice writes through saveOnce_('EqrarAwdah', …, keyCols [3, 9, 10]), i.e. the same ID (C) + Due Date (I) + Code (J) → 'DUPLICATE': nothing written, no PDF. The page shows "Already submitted ✓". isDuplicate_/saveOnce_ now take optional keyCols (same as ID 2027).
+- Known limit: if the PDF step fails after the row is written, the same Code + Due Date is refused until that row is removed (changing the Due Date works).
+- New tests/cancel-return.test.js (failed first, passes now); tests/duplicates.test.js still passes. `clasp pull` + diff run before any push: identical.

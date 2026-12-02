@@ -1921,10 +1921,11 @@ function submitReturnNotice() {
   btn3.disabled = true; // block double-click duplicates while the request is in flight
   document.getElementById('loadingData').classList.toggle('invisible');
   google.script.run
-    .withSuccessHandler(function() {
+    .withSuccessHandler(function(r) {
       document.getElementById('loadingData').classList.toggle('invisible');
       document.getElementById('question3').selectedIndex = 0;
       toggleReturnFields();
+      if (r === 'DUPLICATE') return alreadySent();
       Swal.fire({
         title: 'Thank you',
         html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>Data has been sent</div>',
@@ -2148,6 +2149,7 @@ function getId(element) {
                 html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>' + d + '</div>',
                 showConfirmButton: true,
               });
+              table.rows[element.parentNode.parentNode.rowIndex].cells[10].textContent = d == "Data Deleted" ? "" : "Submitted";
               if (d == "Data Deleted") {
                 console.log("flow deleted in permission")
                 let colorIfNo = cellText === "Approved by Team Leader" || cellText === "Approved by Admin" ? "#d9ead3" : cellText === "Not Approved by Team Leader" || cellText === "Not Approved by Admin" ? "#ffcccc" : "white";
@@ -2184,6 +2186,7 @@ function getId(element) {
               table.rows[element.parentNode.parentNode.rowIndex].cells[7].textContent,
               table.rows[element.parentNode.parentNode.rowIndex].cells[8].textContent,
               table.rows[element.parentNode.parentNode.rowIndex].cells[9].textContent,
+              table.rows[element.parentNode.parentNode.rowIndex].cells[10].textContent.trim() === "Submitted" ? "undo" : "cancel" // a re-send never flips it
             )
         }
     }
@@ -2224,6 +2227,7 @@ function getId(element) {
                 html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>' + d + '</div>',
                 showConfirmButton: true,
               });
+              table.rows[element.parentNode.parentNode.rowIndex].cells[11].textContent = d == "Data Deleted" ? "" : "Submitted";
               if (d == "Data Deleted") {
                 console.log("flow deleted in sickleave")
                 let colorIfNo = cellText === "Approved by Team Leader" || cellText === "Approved by Admin" ? "#d9ead3" : cellText === "Not Approved by Team Leader" || cellText === "Not Approved by Admin" ? "#ffcccc" : "white";
@@ -2261,7 +2265,8 @@ function getId(element) {
               table.rows[element.parentNode.parentNode.rowIndex].cells[7].textContent,
               table.rows[element.parentNode.parentNode.rowIndex].cells[8].textContent,
               table.rows[element.parentNode.parentNode.rowIndex].cells[9].textContent,
-              table.rows[element.parentNode.parentNode.rowIndex].cells[10].textContent
+              table.rows[element.parentNode.parentNode.rowIndex].cells[10].textContent,
+              table.rows[element.parentNode.parentNode.rowIndex].cells[11].textContent.trim() === "Submitted" ? "undo" : "cancel" // a re-send never flips it
             )
         }
     }
@@ -2304,6 +2309,7 @@ function getId(element) {
                 html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>' + d + '</div>',
                 showConfirmButton: true,
               });
+              table.rows[element.parentNode.parentNode.rowIndex].cells[13].textContent = d == "Data Deleted" ? "" : "Submitted";
               if (d == "Data Deleted") {
                 console.log("flow deleted in sickleave")
                 let colorIfNo = cellText === "Approved by Team Leader" || cellText === "Approved by Admin" ? "#d9ead3" : cellText === "Not Approved by Team Leader" || cellText === "Not Approved by Admin" ? "#ffcccc" : "white";
@@ -2345,7 +2351,8 @@ function getId(element) {
               table.rows[element.parentNode.parentNode.rowIndex].cells[9].textContent,
               table.rows[element.parentNode.parentNode.rowIndex].cells[10].textContent,
               table.rows[element.parentNode.parentNode.rowIndex].cells[11].textContent,
-              table.rows[element.parentNode.parentNode.rowIndex].cells[12].textContent
+              table.rows[element.parentNode.parentNode.rowIndex].cells[12].textContent,
+              table.rows[element.parentNode.parentNode.rowIndex].cells[13].textContent.trim() === "Submitted" ? "undo" : "cancel" // a re-send never flips it
             )
         }
     }
