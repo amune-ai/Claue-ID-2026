@@ -1317,7 +1317,7 @@ function confirmSubmit(){
     //trigger loading indicator here
     document.getElementById('loadingData').classList.toggle('invisible');
     google.script.run
-    .withSuccessHandler( () => {
+    .withSuccessHandler( (r) => {
         //fade loading indicator
         document.getElementById('loadingData').classList.toggle('invisible');
         //make confirmation checkbox and button disabled again
@@ -1327,7 +1327,7 @@ function confirmSubmit(){
         date.value = "";
         shift.selectedIndex = 0;
         period.selectedIndex = 0;
-        // alert('Please fill all the fields')
+        if (r === 'DUPLICATE') return alreadySent();
         Swal.fire({
           title: 'Thank you',
           html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>Data has been sent</div>',
@@ -1367,7 +1367,7 @@ function confirmSubmit2(){
   }else{
     document.getElementById('loadingData').classList.toggle('invisible');
     google.script.run
-    .withSuccessHandler( () => {
+    .withSuccessHandler( (r) => {
         document.getElementById('loadingData').classList.toggle('invisible');
         document.getElementById('confirmation2').checked = false;
         document.getElementById('btn2').disabled = true;
@@ -1376,7 +1376,7 @@ function confirmSubmit2(){
         question2.selectedIndex = 0;
         numberOf2.value = "";
         question2b.selectedIndex = 0;
-        // alert('Please fill all the fields')
+        if (r === 'DUPLICATE') return alreadySent();
         Swal.fire({
           title: 'Thank you',
           html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>رفع المرضية على الموقع في حال استلامها من برنامج سالم او سهل</div>',
@@ -1556,6 +1556,14 @@ google.script.run
             });
             return; // Stop here, do not reset the form
         }
+        if (result === "DUPLICATE") {
+            document.getElementById('confirmation3').checked = false;
+            document.getElementById('btn3').disabled = true;
+            fromDate.value = "";
+            to.value = "";
+            numberOf3.value = "";
+            return alreadySent();
+        }
         // If SUCCESS or other type => continue reset form
         document.getElementById('confirmation3').checked = false;
         document.getElementById('btn3').disabled = true;
@@ -1724,6 +1732,14 @@ function confirmSubmit4(){
     .saveData4(obj4)
   }
 };
+// The server found the same request already saved (see saveOnce_ in Code.js): nothing was saved twice.
+function alreadySent(){
+  Swal.fire({
+    title: 'Already submitted',
+    html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>This request was already received ✓<br>Nothing was sent twice.</div>',
+    showConfirmButton: true
+  });
+}
 function confirmSubmit5(){
   let name5 = document.getElementById('name5');
   let id5 = document.getElementById('id5');
@@ -1751,7 +1767,7 @@ function confirmSubmit5(){
   }else{
     document.getElementById('loadingData').classList.toggle('invisible');
     google.script.run
-    .withSuccessHandler( () => {
+    .withSuccessHandler( (r) => {
         document.getElementById('loadingData').classList.toggle('invisible');
         document.getElementById('confirmation5').checked = false;
         document.getElementById('btn5').disabled = true;
@@ -1760,7 +1776,7 @@ function confirmSubmit5(){
         nameOfColleague5.selectedIndex = 0;
         otherColleague.selectedIndex = 0;
         date5b.value = "";
-        // alert('Please fill all the fields')
+        if (r === 'DUPLICATE') return alreadySent();
         Swal.fire({
           title: 'Thank you',
           html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + THUMBS_UP_VIDEO + '"></video><div>Data has been sent</div>',

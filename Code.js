@@ -62,17 +62,57 @@ function getData(keyword){
   }
 }
 
+// ===== Duplicate guard (all request tabs) =====
+// Same fix as ID 2027 @47: there the request tabs had 1,399 duplicates (~82% the same request re-sent
+// within minutes after a slow save / error / dropped connection), while the Cancellation tabs, which
+// check "already there?" first, had 0. So: same person + same request already
+// saved and not cancelled -> nothing is written, no email, the page says "already submitted".
+// A rejected request still blocks an identical one (user's choice); only a cancelled one frees it.
+function sameValue_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  return /^-?\d+(\.\d+)?$/.test(s) ? String(Number(s)) : s;
+}
+// row = the new row (A timestamp, B name, C ID, ...): compared from col C on. cancelCol = col holding "Submitted" when cancelled.
+function isDuplicate_(sheet, row, cancelCol) {
+  var n = sheet.getLastRow() - 1;
+  if (n < 1) return false;
+  var tz = ss.getSpreadsheetTimeZone();
+  var want = row.slice(2).map(function (v) { return sameValue_(v, tz); });
+  var data = sheet.getRange(2, 1, n, Math.max(row.length, cancelCol || 0)).getValues();
+  return data.some(function (r) {
+    if (cancelCol && String(r[cancelCol - 1]).trim() === 'Submitted') return false;
+    for (var i = 0; i < want.length; i++) if (sameValue_(r[i + 2], tz) !== want[i]) return false;
+    return true;
+  });
+}
+// Check + write as one step under the script lock, so two saves at the same moment can't both pass.
+// write(sheet) is optional (default appendRow); if it returns a value (e.g. 'LIMIT_REACHED') that is returned.
+// Returns true when saved, 'DUPLICATE' when not.
+function saveOnce_(sheetName, row, cancelCol, write) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sheet = ss.getSheetByName(sheetName);
+    if (isDuplicate_(sheet, row, cancelCol)) return 'DUPLICATE';
+    if (write) { var r = write(sheet); if (r !== undefined) return r; }
+    else sheet.appendRow(row);
+    SpreadsheetApp.flush();
+    return true;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function saveData(obj){
   // TEMP DIAGNOSTIC: timing markers to find where Permission submission time goes.
   // Safe to delete once you've read the results in Logger.log - no behavior change.
   var t0 = Date.now();
 
-  let sheet = ss.getSheetByName('Permission');
   var tGetSheet = Date.now();
 
-  sheet.appendRow([
-    new Date(),obj.name,obj.id,obj.centers,obj.date,obj.shift,obj.period
-  ])
+  var saved = saveOnce_('Permission', [new Date(),obj.name,obj.id,obj.centers,obj.date,obj.shift,obj.period], 16);
+  if (saved !== true) return saved;
   var tAppendRow = Date.now();
 
   //add send email function start from here
@@ -172,10 +212,8 @@ function saveData(obj){
 };
 
 function saveData2(obj){
-  let sheet = ss.getSheetByName('SickLeave');  
-  sheet.appendRow([
-    new Date(),obj.name2,obj.id2,obj.centers2,obj.date2,obj.question2,obj.numberOf2,obj.question2b
-  ])
+  var saved = saveOnce_('SickLeave', [new Date(),obj.name2,obj.id2,obj.centers2,obj.date2,obj.question2,obj.numberOf2,obj.question2b], 16);
+  if (saved !== true) return saved;
 
   //add send email function start from here
   let emailSettings = getEmailSettings();
@@ -256,35 +294,33 @@ function saveData2(obj){
 };
 
 function saveData3(obj){
-  // Only for Vacation (عرضي) which is limited
-  if (obj.question3 === "Vacation (عرضي)") {
-    let sheetVac = ss.getSheetByName('aratheVacation');
-    let data = sheetVac.getRange("C2:C" + sheetVac.getLastRow()).getValues(); // Take all IDs from C2 down
-    let count = 0;
-    
-    for (let i = 0; i < data.length; i++) {
-      if (data[i][0] == obj.id3) { // Compare with the submitted ID
-        count++;
-      }
-    }
-    
-    if (count >= 4) {
-      return "LIMIT_REACHED"; // Return a special code to be captured on the client.
-    }
-  }
-  
   let timestamp = new Date();
   let pdfID;
-  // If it passes the check (or is not the عرضي type), continue saving the data.
-  let sheet = ss.getSheetByName('Vacation');  
+  let sheet = ss.getSheetByName('Vacation');
+  let lastRow;
+  let newRow = [timestamp, obj.name3, obj.id3, obj.centers3, obj.question3, obj.fromDate, obj.to, obj.numberOf3, obj.question3b];
+  // Duplicate check first (col U = cancel flag), then the عرضي limit and the write, all under the lock.
+  let saved = saveOnce_('Vacation', newRow, 21, function () {
+    // Only for Vacation (عرضي) which is limited
+    if (obj.question3 === "Vacation (عرضي)") {
+      let sheetVac = ss.getSheetByName('aratheVacation');
+      let data = sheetVac.getRange("C2:C" + sheetVac.getLastRow()).getValues(); // Take all IDs from C2 down
+      let count = 0;
+      for (let i = 0; i < data.length; i++) {
+        if (data[i][0] == obj.id3) { // Compare with the submitted ID
+          count++;
+        }
+      }
+      if (count >= 4) {
+        return "LIMIT_REACHED"; // Return a special code to be captured on the client.
+      }
+    }
+    // Find the last row with actual data in column A (timestamp), ignoring formula-only rows
+    lastRow = sheet.getRange("A:A").getValues().filter(String).length;
+    sheet.getRange(lastRow + 1, 1, 1, 9).setValues([newRow]);
+  });
+  if (saved !== true) return saved;
 
-// Find the last row with actual data in column A (timestamp), ignoring formula-only rows
-let lastRow = sheet.getRange("A:A").getValues().filter(String).length;
-
-sheet.getRange(lastRow + 1, 1, 1, 9).setValues([[
-  timestamp, obj.name3, obj.id3, obj.centers3, obj.question3, obj.fromDate, obj.to, obj.numberOf3, obj.question3b
-]]);
-  
   let templateId;
   let folderId;
 
@@ -684,10 +720,8 @@ function saveData4(obj){
 };
 
 function saveData5(obj){
-  let sheet = ss.getSheetByName('WeekendDutyChange');  
-  sheet.appendRow([
-    new Date(),obj.name5,obj.id5,obj.centers5,obj.date5,obj.nameOfColleague5,obj.otherColleague,obj.date5b
-  ])
+  var saved = saveOnce_('WeekendDutyChange', [new Date(),obj.name5,obj.id5,obj.centers5,obj.date5,obj.nameOfColleague5,obj.otherColleague,obj.date5b]);
+  if (saved !== true) return saved;
 
   //add send email function start from here
   let emailSettings = getEmailSettings();

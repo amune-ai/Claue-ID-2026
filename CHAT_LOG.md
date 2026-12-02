@@ -533,3 +533,17 @@ Followed ID 2027's rules: `clasp pull` + diff (identical), same `syncDataFast`/`
 
 **Claude**
 This entry committed and pushed. ID-2026 live web version stays `@59` (the sync fix runs from HEAD); ID 2027 live `@42`.
+
+---
+
+## 2026-12-02 — Duplicate-request guard (ported from ID 2027 @47)
+
+**User** (via the ID 2027 session)
+> Apply the method that prevents submission duplicates in the sheet to project ID 2026.
+
+**Claude**
+- Same fix as ID 2027 @47. There a read-only scan found 1,399 duplicate request rows; only 10 were under 5 s apart (so not double taps). The rest were the same request re-sent after a slow save, an error or a dropped connection. The Cancellation tabs, which check "already there?" before writing, had 0.
+- Code.js (lines 92 114 215 303 723 ): sameValue_ / isDuplicate_ / saveOnce_. Before saving Permission, SickLeave, Vacation or WeekendDutyChange, the server checks for the same ID + same fields (col C onward). A cancelled row is ignored (Permission/SickLeave col P, Vacation col U = "Submitted"); a rejected row still blocks (same choice as ID 2027). The check and write run under LockService. A duplicate writes nothing, sends no email, makes no PDF, and returns 'DUPLICATE'. Vacation: the duplicate check runs before the عرضي limit, and the lock also stops two simultaneous Vacation saves landing on the same row.
+- index.html: new alreadySent() ("Already submitted ✓ Nothing was sent twice"), shown and the form cleared on 'DUPLICATE' for the 4 requests.
+- Not changed: Daily Duty Change (tile hidden), Cancellation, إعلام عودة (user chose "duplicates append" for it), the PDF uploads (they already upsert by Code), the existing duplicate rows.
+- New tests/duplicates.test.js (failed before the fix, passes after). New .claspignore (only Code.js, index.html, Tour.html, appsscript.json are pushed) so the test file never reaches Apps Script.
