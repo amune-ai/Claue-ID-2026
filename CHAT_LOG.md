@@ -561,3 +561,19 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - **إعلام عودة:** saveReturnNotice writes through saveOnce_('EqrarAwdah', …, keyCols [3, 9, 10]), i.e. the same ID (C) + Due Date (I) + Code (J) → 'DUPLICATE': nothing written, no PDF. The page shows "Already submitted ✓". isDuplicate_/saveOnce_ now take optional keyCols (same as ID 2027).
 - Known limit: if the PDF step fails after the row is written, the same Code + Due Date is refused until that row is removed (changing the Due Date works).
 - New tests/cancel-return.test.js (failed first, passes now); tests/duplicates.test.js still passes. `clasp pull` + diff run before any push: identical.
+
+---
+
+## 2026-12-03 — deploy.sh with online-editor check + duplicate review tools (ported from ID 2027 @49)
+
+**User** (via the ID 2027 session)
+> Apply 1 (online-editor check before deploy) and 2 (review list of old duplicates) to ID 2026.
+
+**Claude**
+1. **New deploy.sh** (`./deploy.sh "message"`): before pushing, check_online_matches_git pulls the online Apps Script copy into a temp folder and compares the 4 app files with the last committed version (git HEAD). If anyone edited online, it stops ("STOPPED: changed in the online Apps Script editor…") and pushes nothing. Otherwise: clasp push, clasp deploy -i on the production ID (same URL), git commit, git push.
+2. **Code.js (end of file):**
+   - New requireAdmin_ (ID 2026 had no admin check): only the sheet's owner/editors running it themselves, or a real installed trigger. Anonymous web visitors are refused.
+   - Two admin-only, READ-ONLY tools, run from the Apps Script editor:
+     - diagnoseDuplicates(): per-tab counts, time gaps and examples (in the log).
+     - buildDuplicateReviewList(): a NEW spreadsheet "ID 2026 - duplicate review <date>" with Review (KEEP / DELETE? per group) and Summary tabs; link in the log. Same rule as the live guard (same ID + fields, cancelled rows don't count). The main sheet is never written, and nothing is deleted without the user's explicit confirmation.
+- New tests/review.test.js (failed first, passes now); duplicates and cancel-return tests still pass.

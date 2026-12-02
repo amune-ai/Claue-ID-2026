@@ -1929,3 +1929,125 @@ function setTourDone(id) {
   var cell = getTourCell_(id, true);
   if (cell) cell.setValue(new Date());
 }
+
+// Admin-only: only spreadsheet owner/editors running it themselves (Apps Script editor) or a real
+// installed trigger of this project. Anonymous web visitors have no active-user email.
+function requireAdmin_(e) {
+  if (e && e.triggerUid && ScriptApp.getProjectTriggers().some(function (t) { return t.getUniqueId() == e.triggerUid; })) return;
+  var me = Session.getActiveUser().getEmail();
+  var allowed = me && (ss.getOwner().getEmail() === me || ss.getEditors().some(function (u) { return u.getEmail() === me; }));
+  if (!allowed) throw new Error('Not authorized.');
+}
+
+// ===== READ-ONLY diagnostic: duplicate request rows (run from the Apps Script editor, then read the log) =====
+// A duplicate = same values in every user-entered column except the timestamp (col A).
+// The gap between copies shows the cause: <5 s double submit, 5 s-5 min retry after an error, >5 min sent again on purpose.
+// The Cancellation tabs have no own timestamp: there a duplicate = the same request key (col A) more than once.
+function diagnoseDuplicates() {
+  requireAdmin_(); // editor/owner only: this web app also serves anonymous visitors
+  var tabs = [
+    { name: 'Permission', cols: 7 }, { name: 'SickLeave', cols: 8 }, { name: 'Vacation', cols: 9 },
+    { name: 'WeekendDutyChange', cols: 8 },
+    { name: 'Cancellation Permission', cols: 1, keyOnly: true }, { name: 'Cancellation SickLeave', cols: 1, keyOnly: true },
+    { name: 'CancellationVacation', cols: 1, keyOnly: true }
+  ];
+  var out = ['DUPLICATES REPORT ' + new Date().toISOString()];
+  tabs.forEach(function (t) {
+    var sh = ss.getSheetByName(t.name);
+    if (!sh) { out.push('\n## ' + t.name + ': TAB NOT FOUND'); return; }
+    var n = sh.getLastRow() - 1;
+    if (n < 1) { out.push('\n## ' + t.name + ': empty'); return; }
+    var disp = sh.getRange(2, 1, n, t.cols).getDisplayValues();
+    var ts = sh.getRange(2, 1, n, 1).getValues();
+    var groups = {}, rows = 0;
+    for (var i = 0; i < n; i++) {
+      if (String(disp[i][0]).trim() === '') continue;
+      rows++;
+      var key = t.keyOnly ? disp[i][0] : JSON.stringify(disp[i].slice(1).map(function (v) { return String(v).trim(); }));
+      (groups[key] = groups[key] || []).push(i);
+    }
+    var dupGroups = 0, extra = 0, b = { '<5s': 0, '5s-1min': 0, '1-5min': 0, '5-60min': 0, '>1h': 0, 'n/a': 0 }, months = {}, examples = [];
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      if (g.length < 2) return;
+      dupGroups++; extra += g.length - 1;
+      var gaps = [];
+      for (var j = 1; j < g.length; j++) {
+        var a = ts[g[j - 1]][0], c = ts[g[j]][0];
+        var m = c instanceof Date ? Utilities.formatDate(c, 'GMT+3', 'yyyy-MM') : '?';
+        months[m] = (months[m] || 0) + 1;
+        if (t.keyOnly || !(a instanceof Date) || !(c instanceof Date)) { b['n/a']++; gaps.push('?'); continue; }
+        var s = Math.abs(c - a) / 1000;
+        b[s < 5 ? '<5s' : s < 60 ? '5s-1min' : s < 300 ? '1-5min' : s < 3600 ? '5-60min' : '>1h']++;
+        gaps.push(Math.round(s) + 's');
+      }
+      if (examples.length < 12) examples.push('rows ' + g.map(function (x) { return x + 2; }).join(',') + ' | ID ' + (t.keyOnly ? '-' : disp[g[0]][2]) + ' | gaps ' + gaps.join(','));
+    });
+    out.push('\n## ' + t.name + ': ' + rows + ' rows, ' + dupGroups + ' duplicate groups, ' + extra + ' extra rows');
+    if (extra) {
+      out.push('gaps: ' + JSON.stringify(b));
+      out.push('extra rows per month: ' + JSON.stringify(months));
+      out = out.concat(examples);
+    }
+  });
+  Logger.log(out.join('\n'));
+  return out.join('\n');
+}
+
+// ===== READ-ONLY review list of existing duplicate request rows (run from the Apps Script editor) =====
+// Same rule as the live guard (saveOnce_): same ID + same request fields; cancelled rows don't count.
+// Nothing in THIS spreadsheet is changed: the list goes into a NEW spreadsheet in your Drive (link in the log).
+// In each group one row is marked KEEP (the first with an approval status, else the earliest); the rest DELETE?.
+function buildDuplicateReviewList() {
+  requireAdmin_();
+  var tz = ss.getSpreadsheetTimeZone();
+  var tabs = [
+    { name: 'Permission', fields: [3, 7], cancel: 16, status: [10] },
+    { name: 'SickLeave', fields: [3, 8], cancel: 16, status: [11] },
+    { name: 'Vacation', fields: [3, 9], cancel: 21, status: [12, 13] },
+    { name: 'WeekendDutyChange', fields: [3, 8], cancel: 0, status: [11] }
+  ];
+  var out = [['Group', 'Tab', 'Row', 'Suggested', 'Timestamp', 'Minutes after previous copy', 'ID', 'Name', 'Request', 'Status']];
+  var summary = [['Tab', 'Duplicate groups', 'Rows marked DELETE?']];
+  var group = 0;
+  tabs.forEach(function (t) {
+    var sh = ss.getSheetByName(t.name);
+    var n = sh ? sh.getLastRow() - 1 : 0;
+    if (n < 1) { summary.push([t.name, 0, 0]); return; }
+    var w = Math.max(t.fields[1], t.cancel, Math.max.apply(null, t.status));
+    var vals = sh.getRange(2, 1, n, w).getValues();
+    var disp = sh.getRange(2, 1, n, w).getDisplayValues();
+    var groups = {}, order = [];
+    for (var i = 0; i < n; i++) {
+      if (String(disp[i][0]).trim() === '') continue;
+      if (t.cancel && String(vals[i][t.cancel - 1]).trim() === 'Submitted') continue;
+      var key = vals[i].slice(t.fields[0] - 1, t.fields[1]).map(function (v) { return sameValue_(v, tz); }).join('\u0001');
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push(i);
+    }
+    var statusOf = function (i) { return t.status.map(function (c) { return String(disp[i][c - 1]).trim(); }).filter(String).join(' / '); };
+    var g = 0, del = 0;
+    order.forEach(function (k) {
+      var rows = groups[k];
+      if (rows.length < 2) return;
+      group++; g++;
+      var keep = rows.filter(statusOf)[0];
+      if (keep === undefined) keep = rows[0];
+      rows.forEach(function (i, j) {
+        var prev = j ? vals[rows[j - 1]][0] : null;
+        var gap = prev instanceof Date && vals[i][0] instanceof Date ? Math.round((vals[i][0] - prev) / 60000) : '';
+        if (i !== keep) del++;
+        out.push([group, t.name, i + 2, i === keep ? 'KEEP' : 'DELETE?', disp[i][0], gap, disp[i][2], disp[i][1],
+                  disp[i].slice(3, t.fields[1]).join(' | '), statusOf(i)]);
+      });
+    });
+    summary.push([t.name, g, del]);
+  });
+  var book = SpreadsheetApp.create('ID 2026 - duplicate review ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm'));
+  var review = book.getSheets()[0].setName('Review');
+  review.getRange(1, 1, out.length, out[0].length).setValues(out);
+  review.setFrozenRows(1);
+  book.insertSheet('Summary').getRange(1, 1, summary.length, 3).setValues(summary);
+  Logger.log('Duplicate review list: ' + book.getUrl());
+  return book.getUrl();
+}
