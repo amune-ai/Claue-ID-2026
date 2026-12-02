@@ -577,3 +577,15 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
      - diagnoseDuplicates(): per-tab counts, time gaps and examples (in the log).
      - buildDuplicateReviewList(): a NEW spreadsheet "ID 2026 - duplicate review <date>" with Review (KEEP / DELETE? per group) and Summary tabs; link in the log. Same rule as the live guard (same ID + fields, cancelled rows don't count). The main sheet is never written, and nothing is deleted without the user's explicit confirmation.
 - New tests/review.test.js (failed first, passes now); duplicates and cancel-return tests still pass.
+
+---
+
+## 2026-12-03 — Submit-speed investigation: measuring tools (same as ID 2027 @50)
+
+**User** (via the ID 2027 session)
+> Why do submissions (e.g. Permission) take so long? Is it the huge number of rows? Would splitting Permission by center help? → Add the same two measuring tools to ID 2026.
+
+**Claude**
+- Hypothesis, not yet confirmed: the cost is not the row count but every formula that reads the request tab recalculating after each new row ("On change"); see the 2026-11-30 investigation's "Step 2" note.
+- Code.js: saveOnce_ logs per-step timings (lock wait / duplicate check with row count / write / flush; TEMP DIAGNOSTIC, logging only). New admin-only READ-ONLY diagnoseFormulaLoad() at the end of Code.js: recalculation setting, triggers, formulas and heavy functions per tab, which tabs' formulas read each request tab, and the full-read time of each request tab. saveData's older timing breakdown is unchanged.
+- Next: the user runs diagnoseFormulaLoad and sends the Executions log of one Permission submission.

@@ -92,17 +92,28 @@ function isDuplicate_(sheet, row, cancelCol, keyCols) {
 // write(sheet) is optional (default appendRow); if it returns a value (e.g. 'LIMIT_REACHED') that is returned.
 // Returns true when saved, 'DUPLICATE' when not. keyCols: see isDuplicate_.
 function saveOnce_(sheetName, row, cancelCol, write, keyCols) {
+  // TEMP DIAGNOSTIC (2026-12-03, submit-speed investigation): per-step timings in the execution log.
+  var t0 = Date.now(), tLock, tCheck, tWrite, step = 'lock';
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    tLock = Date.now(); step = 'check';
     var sheet = ss.getSheetByName(sheetName);
     if (isDuplicate_(sheet, row, cancelCol, keyCols)) return 'DUPLICATE';
+    tCheck = Date.now(); step = 'write';
     if (write) { var r = write(sheet); if (r !== undefined) return r; }
     else sheet.appendRow(row);
+    tWrite = Date.now(); step = 'flush';
     SpreadsheetApp.flush();
+    step = 'done';
     return true;
   } finally {
     lock.releaseLock();
+    var now = Date.now();
+    Logger.log('saveOnce_ timing (' + sheetName + ', ended at ' + step + '): lock wait ' + ((tLock || now) - t0) + ' ms' +
+      (tLock ? ' | duplicate check ' + ((tCheck || now) - tLock) + ' ms (' + (sheet ? sheet.getLastRow() : '?') + ' rows)' : '') +
+      (tCheck ? ' | write ' + ((tWrite || now) - tCheck) + ' ms' : '') +
+      (tWrite ? ' | flush ' + (now - tWrite) + ' ms' : ''));
   }
 }
 
@@ -2050,4 +2061,55 @@ function buildDuplicateReviewList() {
   book.insertSheet('Summary').getRange(1, 1, summary.length, 3).setValues(summary);
   Logger.log('Duplicate review list: ' + book.getUrl());
   return book.getUrl();
+}
+
+// ===== READ-ONLY diagnostic: formula load (submit-speed investigation, 2026-12-03; run from the editor) =====
+// For every tab: rows x cols, formula cells, heavy functions, and how many formulas read each request tab.
+// A new request row makes every formula that reads that tab recalculate, so this shows what each submit triggers.
+// Also: the recalculation setting, the project triggers, and how long a full read of each request tab takes.
+function diagnoseFormulaLoad() {
+  requireAdmin_();
+  var t0 = Date.now();
+  var requestTabs = ['Permission', 'SickLeave', 'Vacation', 'WeekendDutyChange', 'EqrarAwdah'];
+  var heavy = ['ARRAYFORMULA', 'QUERY', 'FILTER', 'SORT', 'UNIQUE', 'COUNTIFS', 'COUNTIF', 'SUMIFS', 'SUMPRODUCT', 'MATCH', 'VLOOKUP',
+               'XLOOKUP', 'INDEX', 'IMPORTRANGE', 'INDIRECT', 'OFFSET', 'TODAY', 'NOW', 'REGEXMATCH', 'TEXTJOIN', 'LAMBDA', 'MAP', 'BYROW'];
+  var out = ['FORMULA LOAD REPORT ' + new Date().toISOString(),
+             'Recalculation setting: ' + ss.getRecalculationInterval(),
+             'Triggers: ' + ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction() + ' (' + t.getEventType() + ')'; }).join(', ')];
+  var rows = [], readers = {};
+  requestTabs.forEach(function (n) { readers[n] = []; });
+  ss.getSheets().forEach(function (sh) {
+    var r = sh.getLastRow(), c = sh.getLastColumn();
+    if (r < 1 || c < 1) { rows.push([sh.getName(), r, c, 0, {}]); return; }
+    var f = sh.getRange(1, 1, r, c).getFormulas();
+    var count = 0, fn = {}, reads = {};
+    f.forEach(function (line) { line.forEach(function (x) {
+      if (!x) return;
+      count++;
+      var up = x.toUpperCase();
+      heavy.forEach(function (h) { if (up.indexOf(h + '(') > -1) fn[h] = (fn[h] || 0) + 1; });
+      requestTabs.forEach(function (n) { if (x.indexOf(n + '!') > -1 || x.indexOf("'" + n + "'!") > -1) reads[n] = (reads[n] || 0) + 1; });
+    }); });
+    requestTabs.forEach(function (n) { if (reads[n]) readers[n].push(sh.getName() + ' (' + reads[n] + ')'); });
+    rows.push([sh.getName(), r, c, count, fn]);
+  });
+  rows.sort(function (a, b) { return b[3] - a[3]; });
+  out.push('\n## Tabs by number of formulas (name: rows x cols, formulas, heavy functions)');
+  rows.forEach(function (x) {
+    if (!x[3]) return;
+    out.push(x[0] + ': ' + x[1] + ' x ' + x[2] + ', ' + x[3] + ' formulas, ' + JSON.stringify(x[4]));
+  });
+  out.push('\n## Tabs whose formulas read each request tab (formula count)');
+  requestTabs.forEach(function (n) { out.push(n + ' <- ' + (readers[n].join(', ') || 'none')); });
+  out.push('\n## Full read of each request tab (what the duplicate check does)');
+  requestTabs.forEach(function (n) {
+    var sh = ss.getSheetByName(n);
+    if (!sh || sh.getLastRow() < 2) return;
+    var t = Date.now();
+    sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(sh.getLastColumn(), 24)).getValues();
+    out.push(n + ': ' + (sh.getLastRow() - 1) + ' rows read in ' + (Date.now() - t) + ' ms');
+  });
+  out.push('\nReport took ' + (Date.now() - t0) + ' ms');
+  Logger.log(out.join('\n'));
+  return out.join('\n');
 }
