@@ -2113,3 +2113,55 @@ function diagnoseFormulaLoad() {
   Logger.log(out.join('\n'));
   return out.join('\n');
 }
+
+// ===== READ-ONLY diagnostic: what recalculates after a new request row (ported from ID 2027, 2026-12-03) =====
+// One run for all 5 request tabs: formulas are read once and reused; one log entry per tab of each chain.
+function diagnoseAllChains() {
+  requireAdmin_();
+  var cache = {};
+  ['Permission', 'SickLeave', 'Vacation', 'EqrarAwdah', 'WeekendDutyChange'].forEach(function (t) { diagnoseFormulaChain(t, cache); });
+  return 'done';
+}
+// Follows the chain Permission -> tabs whose formulas read it -> tabs reading those (exact tab names), and lists each
+// tab's distinct formulas in R1C1 form (copies down the rows collapse into one line "N x formula").
+
+function diagnoseFormulaChain(startTab, cache) {
+  requireAdmin_();
+  startTab = startTab || 'Permission';
+  var formulas = cache || {};
+  if (!Object.keys(formulas).length) ss.getSheets().forEach(function (sh) {
+    var r = sh.getLastRow(), c = sh.getLastColumn();
+    formulas[sh.getName()] = r && c ? sh.getRange(1, 1, r, c).getFormulasR1C1() : [];
+  });
+  var esc = function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+  var reads = function (tab, name) { // does a formula in `tab` read sheet `name`? (exact name, quoted or not)
+    var re = new RegExp("(^|[^\\w'])" + esc(name) + "!|'" + esc(name).replace(/'/g, "''") + "'!");
+    return formulas[tab].some(function (line) { return line.some(function (f) { return f && re.test(f); }); });
+  };
+  var chain = [[startTab, 'start']], seen = {}; seen[startTab] = true;
+  for (var i = 0; i < chain.length && chain.length < 40; i++) {
+    Object.keys(formulas).forEach(function (tab) {
+      if (!seen[tab] && reads(tab, chain[i][0])) { seen[tab] = true; chain.push([tab, 'reads ' + chain[i][0]]); }
+    });
+  }
+  var out = ['FORMULA CHAIN from ' + startTab + ' ' + new Date().toISOString() + ' (' + chain.length + ' tabs: ' +
+             chain.map(function (x) { return x[0]; }).join(', ') + ')'];
+  Logger.log(out[0]);
+  chain.forEach(function (x, idx) {
+    var block = [];
+    var count = {}, order = [];
+    formulas[x[0]].forEach(function (line, r) { line.forEach(function (f, c) {
+      if (!f) return;
+      if (!count[f]) { count[f] = { n: 0, at: 'R' + (r + 1) + 'C' + (c + 1) }; order.push(f); }
+      count[f].n++;
+    }); });
+    block.push('## ' + x[0] + ' (' + x[1] + '): ' + order.length + ' distinct formulas');
+    // one log entry per tab so nothing gets truncated; the start tab shows more of its own formulas
+    order.sort(function (a, b) { return count[b].n - count[a].n; }).slice(0, idx === 0 ? 45 : 12).forEach(function (f) {
+      block.push(count[f].n + ' x (first at ' + count[f].at + ') ' + (f.length > 240 ? f.slice(0, 240) + '…' : f));
+    });
+    Logger.log(block.join('\n'));
+    out = out.concat(block);
+  });
+  return out.join('\n');
+}

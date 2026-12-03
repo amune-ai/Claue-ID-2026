@@ -589,3 +589,15 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - Hypothesis, not yet confirmed: the cost is not the row count but every formula that reads the request tab recalculating after each new row ("On change"); see the 2026-11-30 investigation's "Step 2" note.
 - Code.js: saveOnce_ logs per-step timings (lock wait / duplicate check with row count / write / flush; TEMP DIAGNOSTIC, logging only). New admin-only READ-ONLY diagnoseFormulaLoad() at the end of Code.js: recalculation setting, triggers, formulas and heavy functions per tab, which tabs' formulas read each request tab, and the full-read time of each request tab. saveData's older timing breakdown is unchanged.
 - Next: the user runs diagnoseFormulaLoad and sends the Executions log of one Permission submission.
+
+---
+
+## 2026-12-03 — Speed check of all request tabs (as done in ID 2027)
+
+**User** (via the ID 2027 session)
+> Check the ID 2026 speed for all the tabs we modified in ID 2027.
+
+**Claude**
+- ID 2026 has its own spreadsheet, so it's measured first rather than copying ID 2027's sheet fixes blindly.
+- Code.js (end of file): READ-ONLY diagnoseAllChains() (admin-only) runs diagnoseFormulaChain for Permission, SickLeave, Vacation, EqrarAwdah and WeekendDutyChange in one execution; formulas are read once and reused; one log entry per tab of each chain. Ported from ID 2027.
+- Asked for: that log + the Durations of recent saveData / saveData2 / saveData3 / saveReturnNotice / saveData5 executions (saveData also logs its timing breakdown in ID 2026).
