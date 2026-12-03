@@ -639,3 +639,5 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 ---
 
 **Session end (2026-12-03):** live @65. Permission 54.4 → 4.0 s, Vacation ≈29 → 16.3 s. Open: test-submit cleanup, background PDF (declined), 400-name limit, old duplicate review.
+
+- **2026-12-03 test cleanup started:** read-only listTestSubmits() (rows from 3 Dec 01:00–05:00 in the 5 request tabs); deletion only after the user confirms.

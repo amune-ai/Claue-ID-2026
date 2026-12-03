@@ -2321,3 +2321,48 @@ function removePermissionExtras() {
   SpreadsheetApp.flush();
   return done(!s2.getFormula() && !a2.getFormula() ? 'REMOVED: both cells cleared (paste the formulas above back to restore).' : 'NOT CLEAN: a cell still holds a formula.');
 }
+
+// ===== READ-ONLY: list the test submits made during the speed work (2026-12-03 01:00-05:00, spreadsheet time) =====
+// Shows every row in the 5 request tabs submitted in that window, so the user can confirm which are tests
+// before anything is deleted. Also shows: cancelled flag + copy in a Cancellation tab, PDF link, approval status.
+var TEST_WINDOW_ = ['2026-12-03T01:00:00+03:00', '2026-12-03T05:00:00+03:00'];
+var TEST_TABS_ = [
+  { name: 'Permission', last: 7, cancel: 16, cancelTab: 'Cancellation Permission' },
+  { name: 'SickLeave', last: 8, cancel: 16, cancelTab: 'Cancellation SickLeave' },
+  { name: 'Vacation', last: 9, cancel: 21, cancelTab: 'CancellationVacation', pdf: 56 },
+  { name: 'EqrarAwdah', last: 10, pdf: 56 },
+  { name: 'WeekendDutyChange', last: 8, status: 11 }
+];
+function testSubmitRows_() {
+  var from = new Date(TEST_WINDOW_[0]), to = new Date(TEST_WINDOW_[1]), found = [];
+  TEST_TABS_.forEach(function (t) {
+    var sh = ss.getSheetByName(t.name);
+    var n = sh ? sh.getLastRow() - 1 : 0;
+    if (n < 1) return;
+    var ts = sh.getRange(2, 1, n, 1).getValues();
+    var hits = [];
+    ts.forEach(function (x, i) { if (x[0] instanceof Date && x[0] >= from && x[0] <= to) hits.push(i + 2); });
+    if (!hits.length) return;
+    var keys = t.cancelTab ? ss.getSheetByName(t.cancelTab).getRange('A:A').getDisplayValues().map(function (x) { return x[0]; }) : [];
+    hits.forEach(function (r) {
+      var w = Math.max(t.last, t.cancel || 0, t.pdf || 0, t.status || 0);
+      var d = sh.getRange(r, 1, 1, w).getDisplayValues()[0];
+      found.push({ tab: t, row: r, stamp: d[0], id: String(d[2]).trim(), name: d[1], details: d.slice(3, t.last).join(' | '),
+                   cancelled: t.cancel ? String(d[t.cancel - 1]).trim() : '', inCancelTab: t.cancelTab ? keys.indexOf(d[0]) > -1 : false,
+                   pdf: t.pdf ? d[t.pdf - 1] : '', status: t.status ? d[t.status - 1] : '' });
+    });
+  });
+  return found;
+}
+function listTestSubmits() {
+  requireAdmin_();
+  var rows = testSubmitRows_();
+  var out = ['TEST SUBMITS ' + TEST_WINDOW_.join(' to ') + ': ' + rows.length + ' rows'];
+  rows.forEach(function (x) {
+    out.push(x.tab.name + ' row ' + x.row + ' | ' + x.stamp + ' | ID ' + x.id + ' | ' + x.name + ' | ' + x.details +
+      (x.tab.cancel ? ' | cancelled: ' + (x.cancelled || 'no') + (x.inCancelTab ? ' (copy in ' + x.tab.cancelTab + ')' : '') : '') +
+      (x.tab.pdf ? ' | PDF: ' + (x.pdf ? 'yes' : 'no') : '') + (x.tab.status ? ' | colleague status: ' + (x.status || 'pending') : ''));
+  });
+  Logger.log(out.join('\n'));
+  return out.join('\n');
+}
