@@ -628,3 +628,4 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - Tests: speed, vacation-fix, cancel-return (Code search), extras (new), duplicates, review all pass.
 
 - **2026-12-03 applyPermissionLoopFix: APPLIED** (all results identical; 5,724 Permission rows).
+- **2026-12-03 applyVacationLoopFix: APPLIED** (all results identical, no exceptions needed; 1,113 approved / 3,131 Vacation rows).
