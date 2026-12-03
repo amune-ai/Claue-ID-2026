@@ -635,3 +635,7 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - **2026-12-03 installQuotaTrigger: done** (updateMailQuota hourly; Quota!C1 written).
 - **2026-12-03 measured after the fixes:** Permission saveData 54.4 s → 3.96 s. Vacation saveData3 still "Running" when copied (5.1 s at copy time); final Duration requested.
 - **Vacation saveData3 final:** 16.3 s (was ≈28–30 s); the rest is mostly the PDF (as in ID 2027: 15.3 s).
+
+---
+
+**Session end (2026-12-03):** live @65. Permission 54.4 → 4.0 s, Vacation ≈29 → 16.3 s. Open: test-submit cleanup, background PDF (declined), 400-name limit, old duplicate review.
