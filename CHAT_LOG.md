@@ -662,3 +662,22 @@ Summarized from git history and this log (2–3 Dec, done via the ID 2027 sessio
 
 **Claude**
 No code changes pending; this entry committed and pushed. Live stays @67.
+
+---
+
+## 2026-12-03 — List of modified code lines
+
+**User**
+> List all code lines that have been modified (then: as a plain list I can copy).
+
+**Claude**
+Listed every change since 30 Nov (git diff 94703ff..HEAD, current line numbers) as a copyable plain-text block:
+- Code.js: getEmailSettings 26-49; sameValue_/isDuplicate_/saveOnce_ 56-98; saveData 100, saveData2 184, saveData3 265-291, saveData5 706 via saveOnce_; read-back after write removed in saveData–saveData6; findVacationRow_ + saveReturnNotice 461-490; updateMailQuota/installQuotaTrigger 886-898; locked_ + setStatus/2/3 1078-1088; setStatus_ 1090-1099, setStatus2_ 1136-1144, setStatus3_ 1180-1190 (cancel/undo); syncDataFast 1325-1337; sameGrid_ 1348; admin tools 1922-2425 (requireAdmin_, diagnoseDuplicates, buildDuplicateReviewList, diagnoseFormulaLoad, diagnoseAllChains/diagnoseFormulaChain, applyPermissionLoopFix, applyVacationLoopFix, removePermissionExtras, listTestSubmits/deleteTestSubmits, driveId_).
+- index.html: "Already submitted" handling at 1330, 1379, 1559-1566, 1779, 1928; alreadySent() 1736-1742; cancel/undo checkboxes 2189, 2269, 2355.
+- New files: deploy.sh, .claspignore, tests/ (7 files).
+
+**User**
+> Save everything even our chats and push to my repo.
+
+**Claude**
+No code changes pending; this entry committed and pushed. Live stays @67.
