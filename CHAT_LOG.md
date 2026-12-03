@@ -626,3 +626,5 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
   - applyVacationLoopFix (no accepted rows in ID 2026: any "(Arathe) = 0 → empty" rolls back and is reported);
   - removePermissionExtras (clears Permission!S2 + PermissionRev!A2 only if they hold the expected formulas and nothing reads them; prints both formulas for restoring).
 - Tests: speed, vacation-fix, cancel-return (Code search), extras (new), duplicates, review all pass.
+
+- **2026-12-03 applyPermissionLoopFix: APPLIED** (all results identical; 5,724 Permission rows).
