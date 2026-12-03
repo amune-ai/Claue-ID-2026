@@ -646,3 +646,19 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - **2026-12-03 deleteTestSubmits: DELETED 7 test rows**; 3 PDFs in the Drive trash; 0 remain; Abdulaziz Alshatti's pending request gone.
 
 **Session end (2026-12-03):** live @67; all speed fixes applied, test submits cleaned up. Open: background PDF (declined), 400-name limit, old duplicate review.
+
+---
+
+## 2026-12-03 — Summary of the latest modifications
+
+**User**
+> List and summarize the latest modifications on this project.
+
+**Claude**
+Summarized from git history and this log (2–3 Dec, done via the ID 2027 session, live @67): duplicate-request guard (@60); cancellation cancel/undo + إعلام عودة duplicates (@61); deploy.sh online-editor check, admin check, read-only duplicate review tools; submit speed fixes (Permission 54.4 → 4.0 s, Vacation ≈29 → 16.3 s; Permission!S2 and PermissionRev!A2 removed, formulas recorded above); 7 test rows deleted (@67). Earlier: 30 Nov sync fix (open 134 s → <1 s). Open: background PDF (declined), 400-name limit, old duplicate review.
+
+**User**
+> Save everything even our chats and push to my repo.
+
+**Claude**
+No code changes pending; this entry committed and pushed. Live stays @67.
