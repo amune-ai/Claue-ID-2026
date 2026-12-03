@@ -629,3 +629,6 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 
 - **2026-12-03 applyPermissionLoopFix: APPLIED** (all results identical; 5,724 Permission rows).
 - **2026-12-03 applyVacationLoopFix: APPLIED** (all results identical, no exceptions needed; 1,113 approved / 3,131 Vacation rows).
+- **2026-12-03 removePermissionExtras: REMOVED.** To restore, paste back:
+  - Permission!S2: `=FILTER(A2:G, COUNTIFS(B2:B, B2:B, C2:C, C2:C, D2:D, D2:D, E2:E, E2:E, F2:F, F2:F, G2:G, G2:G) > 1)`
+  - PermissionRev!A2: `=SORT(Permission!A2:O,1,0)`
