@@ -24,22 +24,7 @@ let ss = SpreadsheetApp.getActiveSpreadsheet();
 // Reads Settings!C1:C3 in a single call, on demand, instead of 3 separate
 // getValue() calls that used to run at load time on EVERY script execution.
 function getEmailSettings(){
-  // TEMP DIAGNOSTIC: split into two timed steps to find which half is slow.
-  // Safe to delete once you've read the results in Logger.log - no behavior change.
-  var t0 = Date.now();
-  var settingsSheet = ss.getSheetByName('Settings');
-  var tGetSheet = Date.now();
-
-  var vals = settingsSheet.getRange('C1:C3').getValues();
-  var tGetValues = Date.now();
-
-  Logger.log(
-    'getEmailSettings timing breakdown:\n' +
-    '- ss.getSheetByName(Settings): ' + (tGetSheet - t0) + ' ms\n' +
-    '- getRange(C1:C3).getValues(): ' + (tGetValues - tGetSheet) + ' ms\n' +
-    '- Settings sheet dimensions: ' + settingsSheet.getMaxRows() + ' rows x ' + settingsSheet.getMaxColumns() + ' cols (last row with content: ' + settingsSheet.getLastRow() + ')'
-  );
-
+  var vals = ss.getSheetByName('Settings').getRange('C1:C3').getValues();
   return { targetEmail: vals[0][0], subjectEmail: vals[1][0], senderName: vals[2][0] };
 }
 
@@ -81,10 +66,15 @@ function isDuplicate_(sheet, row, cancelCol, keyCols) {
   var tz = ss.getSpreadsheetTimeZone();
   var cols = keyCols || row.slice(2).map(function (_, i) { return i + 3; });
   var want = cols.map(function (c) { return sameValue_(row[c - 1], tz); });
-  var data = sheet.getRange(2, 1, n, Math.max(row.length, cancelCol || 0)).getValues();
+  // ONE read covering the compared columns and the cancel flag. Measured on Permission (2026-12-03): each read
+  // costs ~1.6 s by ROWS, almost regardless of width (1 col 1.8 s, 14 cols 1.6 s), so one read beats two (2.8 s),
+  // and reading a person's rows one by one is far worse (72 rows: 10.7 s).
+  var first = Math.min.apply(null, cols.concat(cancelCol ? [cancelCol] : []));
+  var last = Math.max.apply(null, cols.concat(cancelCol ? [cancelCol] : []));
+  var data = sheet.getRange(2, first, n, last - first + 1).getValues();
   return data.some(function (r) {
-    if (cancelCol && String(r[cancelCol - 1]).trim() === 'Submitted') return false;
-    for (var i = 0; i < cols.length; i++) if (sameValue_(r[cols[i] - 1], tz) !== want[i]) return false;
+    if (cancelCol && String(r[cancelCol - first]).trim() === 'Submitted') return false;
+    for (var i = 0; i < cols.length; i++) if (sameValue_(r[cols[i] - first], tz) !== want[i]) return false;
     return true;
   });
 }
@@ -92,45 +82,30 @@ function isDuplicate_(sheet, row, cancelCol, keyCols) {
 // write(sheet) is optional (default appendRow); if it returns a value (e.g. 'LIMIT_REACHED') that is returned.
 // Returns true when saved, 'DUPLICATE' when not. keyCols: see isDuplicate_.
 function saveOnce_(sheetName, row, cancelCol, write, keyCols) {
-  // TEMP DIAGNOSTIC (2026-12-03, submit-speed investigation): per-step timings in the execution log.
-  var t0 = Date.now(), tLock, tCheck, tWrite, step = 'lock';
+  // Never read the sheet after the write here: the first read after a change waits for the whole recalculation.
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    tLock = Date.now(); step = 'check';
     var sheet = ss.getSheetByName(sheetName);
     if (isDuplicate_(sheet, row, cancelCol, keyCols)) return 'DUPLICATE';
-    tCheck = Date.now(); step = 'write';
     if (write) { var r = write(sheet); if (r !== undefined) return r; }
     else sheet.appendRow(row);
-    tWrite = Date.now(); step = 'flush';
     SpreadsheetApp.flush();
-    step = 'done';
     return true;
   } finally {
     lock.releaseLock();
-    var now = Date.now();
-    Logger.log('saveOnce_ timing (' + sheetName + ', ended at ' + step + '): lock wait ' + ((tLock || now) - t0) + ' ms' +
-      (tLock ? ' | duplicate check ' + ((tCheck || now) - tLock) + ' ms (' + (sheet ? sheet.getLastRow() : '?') + ' rows)' : '') +
-      (tCheck ? ' | write ' + ((tWrite || now) - tCheck) + ' ms' : '') +
-      (tWrite ? ' | flush ' + (now - tWrite) + ' ms' : ''));
   }
 }
 
 function saveData(obj){
-  // TEMP DIAGNOSTIC: timing markers to find where Permission submission time goes.
-  // Safe to delete once you've read the results in Logger.log - no behavior change.
-  var t0 = Date.now();
-
-  var tGetSheet = Date.now();
+  // Read everything the submit needs BEFORE the write: the first read after it waits for the
+  // whole recalculation (~49 s measured in ID 2026 on 2026-12-03), a write doesn't.
+  let emailSettings = getEmailSettings();
 
   var saved = saveOnce_('Permission', [new Date(),obj.name,obj.id,obj.centers,obj.date,obj.shift,obj.period], 16);
   if (saved !== true) return saved;
-  var tAppendRow = Date.now();
 
-  //add send email function start from here
-  let emailSettings = getEmailSettings();
-  var tEmailSettings = Date.now();
+  //add send email function start from here (settings already read before the write)
 
   let body =
         "<body>" +
@@ -189,9 +164,6 @@ function saveData(obj){
           + "<br />" + 'ADS Automation System' +                              
         "</body>";               
      
-  var tBodyBuilt = Date.now();
-  var tSendEmail, tQuota;
-
   try {
     MailApp.sendEmail(
                       emailSettings.targetEmail,
@@ -200,36 +172,21 @@ function saveData(obj){
                       "",
                       {htmlBody: body, name: emailSettings.senderName}
                     );
-    tSendEmail = Date.now();
-
-    infoDailyQuota();
-    tQuota = Date.now();
   } catch (e) {
     // Data is already saved above; don't fail the whole request just because the email couldn't be sent.
     Logger.log('saveData: email send failed: ' + e.toString());
   }
 //add send email function end here
 
-  Logger.log(
-    'saveData timing breakdown:\n' +
-    '- getSheetByName(Permission): ' + (tGetSheet - t0) + ' ms\n' +
-    '- appendRow: ' + (tAppendRow - tGetSheet) + ' ms\n' +
-    '- getEmailSettings: ' + (tEmailSettings - tAppendRow) + ' ms\n' +
-    '- build email body (string concat, in-memory): ' + (tBodyBuilt - tEmailSettings) + ' ms\n' +
-    '- MailApp.sendEmail: ' + (tSendEmail ? (tSendEmail - tBodyBuilt) + ' ms' : 'FAILED - see error above') + '\n' +
-    '- infoDailyQuota (Mail quota check + Quota sheet write): ' + (tQuota && tSendEmail ? (tQuota - tSendEmail) + ' ms' : 'n/a') + '\n' +
-    '- TOTAL: ' + (Date.now() - t0) + ' ms'
-  );
-
   return true;
 };
 
 function saveData2(obj){
+  let emailSettings = getEmailSettings(); // before the write (see saveData)
   var saved = saveOnce_('SickLeave', [new Date(),obj.name2,obj.id2,obj.centers2,obj.date2,obj.question2,obj.numberOf2,obj.question2b], 16);
   if (saved !== true) return saved;
 
   //add send email function start from here
-  let emailSettings = getEmailSettings();
   let body =
         "<body>" +
           ""
@@ -297,7 +254,6 @@ function saveData2(obj){
                       "",
                       {htmlBody: body, name: emailSettings.senderName}
                     );
-    infoDailyQuota();
   } catch (e) {
     Logger.log('saveData2: email send failed: ' + e.toString());
   }
@@ -489,7 +445,6 @@ function saveData3(obj){
       "",
       {htmlBody: body, name: emailSettings.senderName}
     );
-    infoDailyQuota();
   } catch (e) {
     Logger.log('saveData3: email send failed: ' + e.toString());
   }
@@ -501,12 +456,23 @@ function saveData3(obj){
 // إعلام عودة (return-from-vacation notice): copies the Vacation row matching obj.code
 // (col J) into EqrarAwdah - A: Timestamp, B-H + K-X: from Vacation, I: Due Date, J: Code,
 // BD: PDF link.
+// The Vacation row with this Code (col J) that belongs to this person (col C), or null. Searches the Code instead
+// of reading the whole Vacation tab (3,140 x 71, seconds): TextFinder ~0.2 s + one row ~0.15 s (measured 2026-12-03).
+function findVacationRow_(code, id) {
+  var c = String(code == null ? '' : code).trim(), me = String(id == null ? '' : id).trim();
+  if (!c) return null;
+  var sh = ss.getSheetByName('Vacation'), w = sh.getLastColumn();
+  var hits = sh.getRange('J:J').createTextFinder(c).matchEntireCell(true).findAll();
+  for (var i = 0; i < hits.length; i++) {
+    var row = sh.getRange(hits[i].getRow(), 1, 1, w).getValues()[0];
+    if (String(row[9]).trim() === c && String(row[2]).trim() === me) return row;
+  }
+  return null;
+}
+
 function saveReturnNotice(obj) {
-  let vacSheet = ss.getSheetByName('Vacation');
-  let vacData = vacSheet.getRange(1, 1, vacSheet.getLastRow(), vacSheet.getLastColumn()).getValues();
   // Match on ID (col C) too, so a user can only file a notice for their own vacation.
-  let vacRow = vacData.find(r => r[9].toString().trim() === obj.code.toString().trim() &&
-                                 r[2].toString().trim() === obj.id.toString().trim());
+  let vacRow = findVacationRow_(obj.code, obj.id);
   if (!vacRow) throw new Error('Vacation code not found: ' + obj.code);
 
   let timestamp = new Date();
@@ -729,7 +695,6 @@ function saveData4(obj){
                       "",
                       {htmlBody: body, name: emailSettings.senderName}
                     );
-    infoDailyQuota();
   } catch (e) {
     Logger.log('saveData4: email send failed: ' + e.toString());
   }
@@ -739,11 +704,11 @@ function saveData4(obj){
 };
 
 function saveData5(obj){
+  let emailSettings = getEmailSettings(); // before the write (see saveData)
   var saved = saveOnce_('WeekendDutyChange', [new Date(),obj.name5,obj.id5,obj.centers5,obj.date5,obj.nameOfColleague5,obj.otherColleague,obj.date5b]);
   if (saved !== true) return saved;
 
   //add send email function start from here
-  let emailSettings = getEmailSettings();
   let body =
         "<body>" +
           ""
@@ -817,7 +782,6 @@ function saveData5(obj){
                       "",
                       {htmlBody: body, name: emailSettings.senderName}
                     );
-    infoDailyQuota();
   } catch (e) {
     Logger.log('saveData5: email send failed: ' + e.toString());
   }
@@ -887,7 +851,6 @@ function saveData6(obj){
                       "",
                       {htmlBody: body, name: emailSettings.senderName}
                     );
-    infoDailyQuota();
   } catch (e) {
     Logger.log('saveData6: email send failed: ' + e.toString());
   }
@@ -920,6 +883,19 @@ function getAllDropdownOptions(){
 }
 
 //Additional function to send email
+// Remaining mail quota -> Quota!C1. Since 2026-12-03 an hourly trigger does this (installQuotaTrigger) instead of
+// every submit, which saved the user ~1.2-1.6 s per request; Quota!C1 can lag by up to an hour.
+function updateMailQuota(e) { requireAdmin_(e); return infoDailyQuota(); }
+// Run ONCE from the editor: (re)creates the hourly trigger and writes the quota now.
+function installQuotaTrigger() {
+  requireAdmin_();
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'updateMailQuota') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('updateMailQuota').timeBased().everyHours(1).create();
+  infoDailyQuota();
+  var msg = 'Quota trigger installed: updateMailQuota runs hourly; Quota!C1 written now.';
+  Logger.log(msg);
+  return msg;
+}
 function infoDailyQuota(){
   let quota = MailApp.getRemainingDailyQuota();
   ss.getSheetByName('Quota').getRange('C1').setValue(quota);
@@ -2164,4 +2140,184 @@ function diagnoseFormulaChain(startTab, cache) {
     out = out.concat(block);
   });
   return out.join('\n');
+}
+
+// ===== One-time sheet fix: Permission submit speed (user OK'd 2026-12-03 after making a backup copy) =====
+// Measured: a Permission submit waited ~42 s for this recalculation loop after every new row:
+//   Permission!N ("Total of", 9,861 per-row INDEX/MATCH) -> show_this_month!E -> current_month_filter (FILTER of
+//   Permission!B:J, incl. the description col I) -> Permission!I (built from N) -> ...
+// Fix 1: current_month_filter / History_filter copy B:G and J only (cols G-H of their output become blank; the
+//        counting formulas use only A, F and I) -> the loop is broken.
+// Fix 2: Permission!N = ONE array formula instead of 9,861 copies (same values; new rows included automatically).
+// Safety: runs only if the 3 formulas are exactly the analysed ones; compares all results before/after
+// (monthly totals, both filters except their cols G-H, Permission N and I) and puts the old formulas back if
+// anything differs. Run it once from the editor at a quiet time (a submit during the run could cause a rollback).
+// Fix 2 is DROPPED (user's choice 2026-12-03, after 3 failed attempts; its rollback rewrote N in one bulk
+// setFormulasR1C1 and left 1,503 cells holding "#ERROR!" -> repaired by repairPermissionAfterFix2). Disabled:
+var FIX2_DISABLED_ = 'DISABLED: fix 2 (one formula for Permission N) was dropped on 2026-12-03. Nothing changed.';
+function applyPermissionSpeedFix() { Logger.log(FIX2_DISABLED_); return FIX2_DISABLED_; }
+// Fix 1 only (the two filters): applied 2026-12-03, identical results.
+function applyPermissionLoopFix() { return applyPermissionSpeedFix_(true, false); }
+// Fix 2 only (Permission!N). The first try showed #REF! because N also holds 1,503 pre-filled copies BELOW the
+// data (rows up to max rows, found by diagnosePermissionN) that blocked the spill; N is now cleared to max rows.
+function applyPermissionNFix() { Logger.log(FIX2_DISABLED_); return FIX2_DISABLED_; }
+
+function applyPermissionSpeedFix_(withFilters, withN) {
+  requireAdmin_();
+  var OLD = {
+    cmf: '=FILTER(Permission!C[1]:C[9],ISBETWEEN(Permission!C[4]:C[4],show_this_month!R[-1]C[6],EOMONTH(show_this_month!R[-1]C[6],0)),Permission!C[9]:C[9]="Approved by Team Leader")',
+    hf: '=FILTER(Permission!C[1]:C[9],ISBETWEEN(Permission!C[4]:C[4],show_History!R[-1]C[5],EOMONTH(show_History!R[-1]C[5],0)),Permission!C[9]:C[9]="Approved by Team Leader")',
+    n: '=IFERROR(INDEX(show_this_month!R2C[-9]:C[-9],MATCH(R[0]C[-12],show_this_month!R2C1:C1,0)))'
+  };
+  var NEW = {
+    cmf: '=ARRAYFORMULA(FILTER({Permission!B:G,LEFT(Permission!J:J,0),LEFT(Permission!J:J,0),Permission!J:J},ISBETWEEN(Permission!E:E,show_this_month!G1,EOMONTH(show_this_month!G1,0)),Permission!J:J="Approved by Team Leader"))',
+    hf: '=ARRAYFORMULA(FILTER({Permission!B:G,LEFT(Permission!J:J,0),LEFT(Permission!J:J,0),Permission!J:J},ISBETWEEN(Permission!E:E,show_History!F1,EOMONTH(show_History!F1,0)),Permission!J:J="Approved by Team Leader"))',
+    // E2:E&"" keeps an EMPTY total empty (like the old INDEX): show_this_month!E has its SUM only in its first
+    // 400 rows, and VLOOKUP alone turned those empties into 0 (seen on row 9863 in the 2nd run -> rolled back).
+    n: '=ARRAYFORMULA(IF(B2:B="",,IFERROR(VLOOKUP(B2:B,{show_this_month!A2:A,show_this_month!E2:E&""},2,FALSE))))'
+  };
+  var what = withFilters && withN ? 'fix 1 + 2' : withFilters ? 'fix 1 only: the two filters' : 'fix 2 only: Permission N';
+  var out = ['PERMISSION SPEED FIX (' + what + ') ' + new Date().toISOString()];
+  var done = function (msg) { out.push(msg); Logger.log(out.join('\n')); return out.join('\n'); };
+  var cmf = ss.getSheetByName('current_month_filter').getRange('A2');
+  var hf = ss.getSheetByName('History_filter').getRange('A2');
+  var perm = ss.getSheetByName('Permission');
+  var last = perm.getLastRow();
+  var nRange = perm.getRange(2, 14, perm.getMaxRows() - 1, 1); // ALL of N below the header, incl. pre-filled rows
+  var oldN = nRange.getFormulasR1C1();
+
+  var bad = [];
+  if (withFilters && cmf.getFormulaR1C1() !== OLD.cmf) bad.push('current_month_filter!A2');
+  if (withFilters && hf.getFormulaR1C1() !== OLD.hf) bad.push('History_filter!A2');
+  if (withN && oldN.some(function (r) { return r[0] !== '' && r[0] !== OLD.n; })) bad.push('Permission!N');
+  if (bad.length) return done('STOPPED: these formulas are not the ones analysed: ' + bad.join(', ') + '. Nothing changed.');
+
+  var read = function (name, w) { var sh = ss.getSheetByName(name), r = sh.getLastRow(); return r < 2 ? [] : sh.getRange(2, 1, r - 1, w).getDisplayValues(); };
+  var snap = function () {
+    return { 'current_month_filter': read('current_month_filter', 9), 'History_filter': read('History_filter', 9),
+             'show_this_month': read('show_this_month', 5), 'show_History': read('show_History', 5),
+             'Permission N': perm.getRange(2, 14, last - 1, 1).getDisplayValues(), 'Permission I': perm.getRange(2, 9, last - 1, 1).getDisplayValues() };
+  };
+  var t = Date.now();
+  var before = snap();
+  out.push('Before: read in ' + (Date.now() - t) + ' ms (' + before['current_month_filter'].length + ' rows this month, ' + (last - 1) + ' Permission rows)');
+
+  if (withFilters) {
+    cmf.setFormula(NEW.cmf);
+    hf.setFormula(NEW.hf);
+  }
+  if (withN) {
+    nRange.clearContent();
+    perm.getRange('N2').setFormula(NEW.n);
+  }
+  SpreadsheetApp.flush();
+  t = Date.now();
+  var after = snap();
+  out.push('After: read in ' + (Date.now() - t) + ' ms');
+
+  var diffs = [];
+  Object.keys(before).forEach(function (k) {
+    var a = before[k], b = after[k];
+    if (a.length !== b.length) { diffs.push(k + ': ' + a.length + ' rows before, ' + b.length + ' after'); return; }
+    a.forEach(function (row, i) { row.forEach(function (v, c) {
+      if ((k === 'current_month_filter' || k === 'History_filter') && (c === 6 || c === 7)) return; // blank by design
+      if (v !== b[i][c]) diffs.push(k + ' row ' + (i + 2) + ' col ' + (c + 1) + ': "' + v + '" -> "' + b[i][c] + '"');
+    }); });
+  });
+  if (diffs.length) {
+    if (withFilters) {
+      cmf.setFormulaR1C1(OLD.cmf);
+      hf.setFormulaR1C1(OLD.hf);
+    }
+    if (withN) nRange.setFormulasR1C1(oldN);
+    SpreadsheetApp.flush();
+    return done('ROLLED BACK: ' + diffs.length + ' values changed, old formulas restored. First ones:\n' + diffs.slice(0, 10).join('\n'));
+  }
+  return done('APPLIED (' + what + '): all results identical (monthly totals, both filters, Permission N and I). ' +
+              'Next: submit one Permission and send its saveData log to compare with the 47.9 s before.');
+}
+
+// ===== One-time sheet fix: Vacation loop (user OK'd 2026-12-03: "only B"; Approved_Vacations col K may be empty) =====
+// Loop: Vacation!T "Arathe" -> Vacation_Summary (SUMIFS) -> Approved_Vacations (FILTER of Vacation!A:R incl. K)
+//       -> Vacation!K (description includes T) -> ...  Vacation_Summary uses only B, E, H, Q, R of Approved_Vacations
+//       and Vackhafarat only B, F, G, so K can be blank there (same column positions) -> loop broken.
+// ONE cell both ways (no bulk rewrite): STOPPED if the formula isn't the analysed one; restores the single old formula
+// if any result differs (Approved_Vacations except K, Vacation_Summary, Vackhafarat, Vacation K and T).
+function applyVacationLoopFix() {
+  requireAdmin_();
+  var OLD = '=FILTER(Vacation!C[0]:C[17],Vacation!C[12]:C[12]="Approved by Admin")';
+  var NEW = '=ARRAYFORMULA(FILTER({Vacation!A:J,LEFT(Vacation!M:M,0),Vacation!L:R},Vacation!M:M="Approved by Admin"))';
+  var out = ['VACATION LOOP FIX ' + new Date().toISOString()];
+  var done = function (msg) { out.push(msg); Logger.log(out.join('\n')); return out.join('\n'); };
+  var cell = ss.getSheetByName('Approved_Vacations').getRange('A2');
+  if (cell.getFormulaR1C1() !== OLD) return done('STOPPED: Approved_Vacations!A2 is not the analysed formula. Nothing changed.');
+
+  var read = function (name, col, w) {
+    var sh = ss.getSheetByName(name), r = sh.getLastRow();
+    return r < 2 ? [] : sh.getRange(2, col, r - 1, w || sh.getLastColumn()).getDisplayValues();
+  };
+  var snap = function () {
+    return { 'Approved_Vacations': read('Approved_Vacations', 1, 18), 'Vacation_Summary': read('Vacation_Summary', 1),
+             'Vackhafarat': read('Vackhafarat', 1), 'Vacation K': read('Vacation', 11, 1), 'Vacation T': read('Vacation', 20, 1) };
+  };
+  var before = snap();
+  out.push('Before: ' + before['Approved_Vacations'].length + ' approved rows, ' + before['Vacation K'].length + ' Vacation rows');
+  cell.setFormula(NEW);
+  SpreadsheetApp.flush();
+  var after = snap();
+  // In ID 2027 the user accepted 3 such '(Arathe) = 0' -> '(Arathe) = ' rows; ID 2026 accepts none (ask first).
+  var ACCEPTED_ROWS = [], accepted = []; // ID 2026: none accepted (the 3 were ID 2027 rows)
+  var diffs = [];
+  Object.keys(before).forEach(function (k) {
+    var a = before[k], b = after[k];
+    if (a.length !== b.length) { diffs.push(k + ': ' + a.length + ' rows before, ' + b.length + ' after'); return; }
+    a.forEach(function (row, i) { row.forEach(function (v, c) {
+      if (k === 'Approved_Vacations' && c === 10) return; // col K: blank by design
+      if (v === b[i][c]) return;
+      if (k === 'Vacation K' && ACCEPTED_ROWS.indexOf(i + 2) > -1 && /\(Arathe\) = 0$/.test(v) &&
+          b[i][c] === v.slice(0, -1) && after['Vacation T'][i][0] === '') { accepted.push(i + 2); return; }
+      diffs.push(k + ' row ' + (i + 2) + ' col ' + (c + 1) + ': "' + v + '" -> "' + b[i][c] + '"');
+    }); });
+  });
+  if (diffs.length) {
+    cell.setFormulaR1C1(OLD);
+    SpreadsheetApp.flush();
+    return done('ROLLED BACK: ' + diffs.length + ' values changed; the single old formula is restored. First ones:\n' + diffs.slice(0, 10).join('\n'));
+  }
+  return done('APPLIED: all results identical (Approved_Vacations except its col K, Vacation_Summary, Vackhafarat, Vacation K and T)' +
+              (accepted.length ? ', except the accepted "(Arathe) = 0" -> "(Arathe) = " on rows ' + accepted.join(', ') : '') + '. ' +
+              'Next: submit one Vacation and send its saveData3 Duration (was 21.9 s).');
+}
+
+// ===== One-time removal (user OK'd 2026-12-03: "not used, can remove") =====
+// Permission!S2: a whole-column COUNTIFS "find duplicates" FILTER (compares every row with every row on each new
+// row); PermissionRev!A2: a SORT copy of all of Permission. Clears ONLY those 2 cells, after checking they hold the
+// expected formulas and that no other formula reads Permission!S or PermissionRev. Both full formulas are printed
+// in the log so they can be pasted back. The PermissionRev tab itself stays (empty).
+function removePermissionExtras() {
+  requireAdmin_();
+  var out = ['REMOVE PERMISSION EXTRAS ' + new Date().toISOString()];
+  var done = function (msg) { out.push(msg); Logger.log(out.join('\n')); return out.join('\n'); };
+  var s2 = ss.getSheetByName('Permission').getRange('S2');
+  var rev = ss.getSheetByName('PermissionRev');
+  var a2 = rev ? rev.getRange('A2') : null;
+  if (s2.getFormulaR1C1().indexOf('=FILTER(R[0]C[-18]:C[-12], COUNTIFS(') !== 0) return done('STOPPED: Permission!S2 is not the expected COUNTIFS FILTER. Nothing changed.');
+  if (!a2 || a2.getFormulaR1C1() !== '=SORT(Permission!R[0]C[0]:C[14],1,0)') return done('STOPPED: PermissionRev!A2 is not the expected SORT. Nothing changed.');
+  var readers = [];
+  ss.getSheets().forEach(function (sh) {
+    var r = sh.getLastRow(), c = sh.getLastColumn(), name = sh.getName();
+    if (!r || !c) return;
+    sh.getRange(1, 1, r, c).getFormulas().forEach(function (line, i) { line.forEach(function (f, j) {
+      if (!f || (name === 'Permission' && i === 1 && j === 18) || (name === 'PermissionRev' && i === 1 && j === 0)) return;
+      if (/(^|[^\w'])PermissionRev!|'PermissionRev'!/.test(f) || /(^|[^\w'])Permission!\$?S\$?\d*\b|'Permission'!\$?S\$?\d*\b/.test(f))
+        readers.push(name + '!' + sh.getRange(i + 1, j + 1).getA1Notation());
+    }); });
+  });
+  if (readers.length) return done('STOPPED: these formulas read Permission!S or PermissionRev: ' + readers.slice(0, 10).join(', ') + '. Nothing changed.');
+  out.push('Permission!S2 was: ' + s2.getFormula());
+  out.push('PermissionRev!A2 was: ' + a2.getFormula());
+  s2.clearContent();
+  a2.clearContent();
+  SpreadsheetApp.flush();
+  return done(!s2.getFormula() && !a2.getFormula() ? 'REMOVED: both cells cleared (paste the formulas above back to restore).' : 'NOT CLEAN: a cell still holds a formula.');
 }

@@ -601,3 +601,28 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - ID 2026 has its own spreadsheet, so it's measured first rather than copying ID 2027's sheet fixes blindly.
 - Code.js (end of file): READ-ONLY diagnoseAllChains() (admin-only) runs diagnoseFormulaChain for Permission, SickLeave, Vacation, EqrarAwdah and WeekendDutyChange in one execution; formulas are read once and reused; one log entry per tab of each chain. Ported from ID 2027.
 - Asked for: that log + the Durations of recent saveData / saveData2 / saveData3 / saveReturnNotice / saveData5 executions (saveData also logs its timing breakdown in ID 2026).
+
+---
+
+## 2026-12-03 — Speed fixes ported from ID 2027
+
+**User** (via the ID 2027 session)
+> [diagnoseAllChains + saveData/2/3/ReturnNotice/5 logs] → chose: code fixes + both loop fixes; Permission!S and PermissionRev "not used, can remove".
+
+**Claude**
+- **Measured:**
+  - Permission 54.4 s: ≈49 s in the first read after the write; duplicate check 3.3 s; quota 0.6 s.
+  - Vacation ≈28–30 s (write 3.0 s, duplicate check 3.5 s, then waiting + PDF).
+  - Sick Leave ≈5 s; Weekend ≈4–5 s; إعلام عودة still running when copied (est. ~15 s).
+- **Same Permission loop as ID 2027:** N "Total of" (5,723 per-row) → show_this_month → current_month_filter (copies col I) → I. Extra in ID 2026: Permission!S2 (whole-column COUNTIFS duplicate finder, ≈33M comparisons per new row) and PermissionRev (SORT of Permission A:O). The other 4 chains were cut off by the log size limit.
+- **Code (live now):**
+  - email settings read before the write; saveOnce_ never reads after it;
+  - one-block duplicate check;
+  - infoDailyQuota removed from all submits → updateMailQuota + installQuotaTrigger (hourly);
+  - saveReturnNotice uses findVacationRow_ (TextFinder on Vacation!J; the ID must match);
+  - all TEMP timing logs removed.
+- **One-time sheet functions** (run from the editor; checks + auto-restore of a single cell):
+  - applyPermissionLoopFix (fix 1 only; fix 2 disabled as in ID 2027);
+  - applyVacationLoopFix (no accepted rows in ID 2026: any "(Arathe) = 0 → empty" rolls back and is reported);
+  - removePermissionExtras (clears Permission!S2 + PermissionRev!A2 only if they hold the expected formulas and nothing reads them; prints both formulas for restoring).
+- Tests: speed, vacation-fix, cancel-return (Code search), extras (new), duplicates, review all pass.
