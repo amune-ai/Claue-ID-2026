@@ -2366,3 +2366,65 @@ function listTestSubmits() {
   Logger.log(out.join('\n'));
   return out.join('\n');
 }
+
+// ===== One-time cleanup of the confirmed test submits (2026-12-03) =====
+// confirmed = [[tab, timestamp as shown by listTestSubmits, ID], ...]. Each must match EXACTLY ONE row in the test
+// window, else STOPPED with nothing changed. Then: delete those rows (bottom-up per tab), delete their copies in the
+// Cancellation tabs, move their PDFs to the Drive trash (recoverable 30 days), and check none remain.
+function deleteTestSubmits_(confirmed) {
+  requireAdmin_();
+  var out = ['DELETE TEST SUBMITS ' + new Date().toISOString()];
+  var done = function (msg) { out.push(msg); Logger.log(out.join('\n')); return out.join('\n'); };
+  var same = function (x, c) { return x.tab.name === c[0] && x.stamp === c[1] && x.id === String(c[2]); };
+  var rows = testSubmitRows_(), picked = [];
+  for (var i = 0; i < confirmed.length; i++) {
+    var m = rows.filter(function (x) { return same(x, confirmed[i]); });
+    if (m.length !== 1) return done('STOPPED: ' + confirmed[i].join(' / ') + ' matched ' + m.length + ' rows (need exactly 1). Nothing changed.');
+    picked.push(m[0]);
+  }
+  var byTab = {};
+  picked.forEach(function (x) { (byTab[x.tab.name] = byTab[x.tab.name] || []).push(x.row); });
+  Object.keys(byTab).forEach(function (t) {
+    var sh = ss.getSheetByName(t);
+    byTab[t].sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
+  });
+  var copies = 0;
+  picked.forEach(function (x) {
+    if (!x.tab.cancelTab) return;
+    var ct = ss.getSheetByName(x.tab.cancelTab);
+    var keys = ct.getRange('A:A').getDisplayValues();
+    for (var r = keys.length; r >= 1; r--) if (keys[r - 1][0] === x.stamp) { ct.deleteRow(r); copies++; }
+  });
+  var trashed = 0, failed = [];
+  picked.forEach(function (x) {
+    var id = x.pdf ? driveId_(x.pdf) : '';
+    if (!id) return;
+    try { DriveApp.getFileById(id).setTrashed(true); trashed++; } catch (e) { failed.push(x.tab.name + ' ' + x.stamp + ': ' + e); }
+  });
+  SpreadsheetApp.flush();
+  var left = testSubmitRows_().filter(function (x) { return confirmed.some(function (c) { return same(x, c); }); }).length;
+  out.push('Rows: ' + picked.map(function (x) { return x.tab.name + ' ' + x.row + ' (' + x.stamp + ')'; }).join(', '));
+  if (failed.length) out.push('PDFs NOT trashed: ' + failed.join(' | '));
+  return done('DELETED ' + picked.length + ' test rows; Cancellation copies removed: ' + copies + '; PDFs moved to trash: ' + trashed +
+              '. Check: ' + left + ' of them remain.');
+}
+// Confirmed by the user on 2026-12-03 from the listTestSubmits log (all ID 95507 = the user's own tests).
+// Confirmed on 2026-12-03 from ID-2026's listTestSubmits log (all ID 95507 = the user's own tests).
+var TEST_SUBMITS_CONFIRMED_ = [
+  ['Permission', '03/12/2026 04:16:08', '95507'],
+  ['Permission', '03/12/2026 04:40:17', '95507'],
+  ['SickLeave', '03/12/2026 04:18:11', '95507'],
+  ['Vacation', '03/12/2026 04:19:15', '95507'],
+  ['Vacation', '03/12/2026 04:41:38', '95507'],
+  ['EqrarAwdah', '03/12/2026 04:21:04', '95507'],
+  ['WeekendDutyChange', '03/12/2026 04:22:20', '95507']
+];
+function deleteTestSubmits() { return deleteTestSubmits_(TEST_SUBMITS_CONFIRMED_); }
+
+// Drive file id from a Drive/Docs link (copied from ID 2027), used to trash the test PDFs.
+function driveId_(url) {
+  url = String(url == null ? '' : url).trim();
+  if (!/^https:\/\/(drive|docs)\.google\.com\//.test(url)) return '';
+  var m = /\/d\/([\w-]{10,})/.exec(url) || /[?&]id=([\w-]{10,})/.exec(url);
+  return m ? m[1] : '';
+}

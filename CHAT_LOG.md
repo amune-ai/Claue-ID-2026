@@ -641,3 +641,5 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 **Session end (2026-12-03):** live @65. Permission 54.4 → 4.0 s, Vacation ≈29 → 16.3 s. Open: test-submit cleanup, background PDF (declined), 400-name limit, old duplicate review.
 
 - **2026-12-03 test cleanup started:** read-only listTestSubmits() (rows from 3 Dec 01:00–05:00 in the 5 request tabs); deletion only after the user confirms.
+- **2026-12-03 listTestSubmits:** 7 rows, all ID 95507 (the user's tests): Permission 5725 (04:16:08) + 5726 (04:40:17), SickLeave 2194 (04:18:11), Vacation 1468 (04:19:15) + 1469 (04:41:38) with PDFs, EqrarAwdah 3 (04:21:04) with PDF, WeekendDutyChange 741 (04:22:20; real colleague Abdulaziz Alshatti, pending).
+- Added deleteTestSubmits_ + deleteTestSubmits() with exactly these 7 (plus driveId_ from ID 2027). Each must match exactly one row, else STOPPED; it deletes bottom-up, removes Cancellation copies, trashes PDFs (recoverable 30 days), and checks none remain. tests/cleanup.test.js passes.
