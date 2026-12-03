@@ -632,3 +632,4 @@ This entry committed and pushed. ID-2026 live web version stays `@59` (the sync 
 - **2026-12-03 removePermissionExtras: REMOVED.** To restore, paste back:
   - Permission!S2: `=FILTER(A2:G, COUNTIFS(B2:B, B2:B, C2:C, C2:C, D2:D, D2:D, E2:E, E2:E, F2:F, F2:F, G2:G, G2:G) > 1)`
   - PermissionRev!A2: `=SORT(Permission!A2:O,1,0)`
+- **2026-12-03 installQuotaTrigger: done** (updateMailQuota hourly; Quota!C1 written).
