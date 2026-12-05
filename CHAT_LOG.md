@@ -681,3 +681,29 @@ Listed every change since 30 Nov (git diff 94703ff..HEAD, current line numbers) 
 
 **Claude**
 No code changes pending; this entry committed and pushed. Live stays @67.
+
+---
+
+## 2026-12-05 — Latest modifications list + which Vacation formula changed
+
+**User**
+> List the latest modifications we did on this project.
+
+**Claude**
+No new commits since 3 Dec (live @67); repeated the copyable list (sync fix, duplicate guard @60, cancel/undo + إعلام عودة @61, deploy.sh + admin tools, faster submits, test cleanup @67, open items).
+
+**User**
+> In the Vacation tab, what formula modification did you do and on which column?
+
+**Claude**
+No formula in the Vacation tab itself changed. The only change (applyVacationLoopFix, 3 Dec) was one cell: **Approved_Vacations!A2**.
+- Before: `=FILTER(Vacation!A:R, Vacation!M:M="Approved by Admin")`
+- After: `=ARRAYFORMULA(FILTER({Vacation!A:J,LEFT(Vacation!M:M,0),Vacation!L:R},Vacation!M:M="Approved by Admin"))`
+- Effect: same approved rows and columns A–R, except column K comes through blank. That breaks the loop Vacation!T (Arathe) → Vacation_Summary → Approved_Vacations → Vacation!K (includes T). Vacation_Summary uses only B, E, H, Q, R and Vackhafarat only B, F, G, so results are unchanged (verified: 1,113 approved / 3,131 Vacation rows identical).
+- To undo: paste the "Before" formula back into Approved_Vacations!A2.
+
+**User**
+> Save everything even our chats and push to my repo.
+
+**Claude**
+No code changes pending; this entry committed and pushed. Live stays @67.
