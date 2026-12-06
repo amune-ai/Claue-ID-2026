@@ -722,3 +722,4 @@ No code changes pending; this entry committed and pushed. Live stays @67.
   - profileCenter_ (via getData) fills an empty center for Permission / Sick Leave / Vacation / إعلام عودة.
   - The page shows "Not saved: your ID or center is missing … log out and in again" in all 5 flows.
   - New tests/missing.test.js; all 8 test files pass.
+- **2026-12-07 deploy.sh:** a new first step runs every tests/*.test.js and stops before any push if one fails (after the @68 incident).

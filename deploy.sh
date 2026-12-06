@@ -26,6 +26,22 @@ check_online_matches_git() {
   echo "Online editor copy matches the last deploy: OK"
 }
 
+# Stop if any test fails (2026-12-07): a broken Code.js was deployed once because tests weren't part of deploying.
+run_all_tests() {
+  local failed=""
+  for t in tests/*.test.js; do
+    [ -e "$t" ] || continue
+    node "$t" >/dev/null 2>&1 || failed="$failed $t"
+  done
+  if [ -n "$failed" ]; then
+    echo "STOPPED: tests failed:$failed" >&2
+    echo "Nothing was pushed. See why with: node <test file>" >&2
+    return 1
+  fi
+  echo "All tests passed: OK"
+}
+
+run_all_tests
 check_online_matches_git
 clasp push -f
 clasp deploy -i "$DEPLOY_ID" -d "$MSG"
