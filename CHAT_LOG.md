@@ -707,3 +707,9 @@ No formula in the Vacation tab itself changed. The only change (applyVacationLoo
 
 **Claude**
 No code changes pending; this entry committed and pushed. Live stays @67.
+
+---
+
+## 2026-12-07 — Missing ID / Center in submissions
+
+- Read-only diagnoseMissingFields() added (same as ID 2027): empty ID / Center rows per tab and month, the cause class per empty center, and the ID found by name for empty IDs. Theory: the center dropdown only accepts an exact Set Dropdown value (innerHTML here turns & into &amp;); the ID comes from the browser (idStorage).
