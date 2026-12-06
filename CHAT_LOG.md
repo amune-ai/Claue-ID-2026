@@ -713,3 +713,4 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 ## 2026-12-07 — Missing ID / Center in submissions
 
 - Read-only diagnoseMissingFields() added (same as ID 2027): empty ID / Center rows per tab and month, the cause class per empty center, and the ID found by name for empty IDs. Theory: the center dropdown only accepts an exact Set Dropdown value (innerHTML here turns & into &amp;); the ID comes from the browser (idStorage).
+- **INCIDENT (my mistake):** the script that appended diagnoseMissingFields opened Code.js for writing before reading it, so Code.js was truncated to that block (−2,419 lines) and deployed as @68, breaking the live app. Restored from commit 18b77c9 (the last good version) + the report block; all 7 test files pass; redeployed.
