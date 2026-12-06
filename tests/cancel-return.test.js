@@ -10,8 +10,8 @@ const pad = n => String(n).padStart(2, '0');
 const perm = [Array(16).fill('h'), ['K1', 'Dr A', '111', 'Riqqa', '2026-12-05', 'Am', 'Start', '', '', 'Pending', '', '', '', '', '', '']];
 const cancelPerm = [['h']];
 // Vacation (for إعلام عودة): col C ID, col J (10) Code; EqrarAwdah: I (9) due date, J (10) code
-const vac = [Array(24).fill('h'), Object.assign(Array(24).fill(''), { 1: 'Dr B', 2: '222', 9: 'C-9' }),
-  Object.assign(Array(24).fill(''), { 1: 'Dr A', 2: '111', 9: 'C-7' })];
+const vac = [Array(24).fill('h'), Object.assign(Array(24).fill(''), { 1: 'Dr B', 2: '222', 3: 'Riqqa', 9: 'C-9' }),
+  Object.assign(Array(24).fill(''), { 1: 'Dr A', 2: '111', 3: 'Riqqa', 9: 'C-7' })];
 const eqrar = [Array(56).fill('h'), Object.assign(Array(56).fill(''), { 0: new D(2026, 10, 1), 2: '111', 8: new D(2027, 0, 20), 9: 'C-7' })];
 let locks = 0, unlocks = 0;
 

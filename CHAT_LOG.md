@@ -714,3 +714,11 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 
 - Read-only diagnoseMissingFields() added (same as ID 2027): empty ID / Center rows per tab and month, the cause class per empty center, and the ID found by name for empty IDs. Theory: the center dropdown only accepts an exact Set Dropdown value (innerHTML here turns & into &amp;); the ID comes from the browser (idStorage).
 - **INCIDENT (my mistake):** the script that appended diagnoseMissingFields opened Code.js for writing before reading it, so Code.js was truncated to that block (−2,419 lines) and deployed as @68, breaking the live app. Restored from commit 18b77c9 (the last good version) + the report block; all 7 test files pass; redeployed.
+- **Findings (diagnoseMissingFields):**
+  - empty ID: 17 rows (Jun → 8 Jul 2026), from the browser-sent ID;
+  - empty center: 3 rows, all "profile center is EMPTY" (IDs 128353, 180023).
+- **Fix (same as ID 2027 @74):**
+  - saveOnce_ refuses any row whose ID (C), center (D) or compared fields are empty → 'MISSING_FIELDS:<cols>', nothing written. That includes an empty browser-sent ID, and an empty Weekend duty center (never guessed).
+  - profileCenter_ (via getData) fills an empty center for Permission / Sick Leave / Vacation / إعلام عودة.
+  - The page shows "Not saved: your ID or center is missing … log out and in again" in all 5 flows.
+  - New tests/missing.test.js; all 8 test files pass.

@@ -1320,6 +1320,7 @@ function confirmSubmit(){
     .withSuccessHandler( (r) => {
         //fade loading indicator
         document.getElementById('loadingData').classList.toggle('invisible');
+        if (isMissingFields(r)) return missingFields();
         //make confirmation checkbox and button disabled again
         document.getElementById('confirmation1').checked = false;
         document.getElementById('btn1').disabled = true;
@@ -1369,6 +1370,7 @@ function confirmSubmit2(){
     google.script.run
     .withSuccessHandler( (r) => {
         document.getElementById('loadingData').classList.toggle('invisible');
+        if (isMissingFields(r)) return missingFields();
         document.getElementById('confirmation2').checked = false;
         document.getElementById('btn2').disabled = true;
         centers2.selectedIndex = 0;
@@ -1548,6 +1550,7 @@ document.getElementById('loadingData').classList.toggle('invisible');
 google.script.run
     .withSuccessHandler((result) => {
         document.getElementById('loadingData').classList.toggle('invisible');
+        if (isMissingFields(result)) return missingFields();
         if (result === "LIMIT_REACHED") {
             Swal.fire({
                 title: 'Wrong',
@@ -1732,6 +1735,15 @@ function confirmSubmit4(){
     .saveData4(obj4)
   }
 };
+// The server refused to save because the ID or center (or another field) was empty: nothing was saved.
+function isMissingFields(r){ return typeof r === 'string' && r.indexOf('MISSING_FIELDS') === 0; }
+function missingFields(){
+  Swal.fire({
+    title: 'Not saved',
+    html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + NO_VIDEO + '"></video><div>Your ID or center is missing, so this request was NOT saved.<br>Please log out and log in again. If it happens again, contact the admin.</div>',
+    showConfirmButton: true
+  });
+}
 // The server found the same request already saved (see saveOnce_ in Code.js): nothing was saved twice.
 function alreadySent(){
   Swal.fire({
@@ -1769,6 +1781,7 @@ function confirmSubmit5(){
     google.script.run
     .withSuccessHandler( (r) => {
         document.getElementById('loadingData').classList.toggle('invisible');
+        if (isMissingFields(r)) return missingFields();
         document.getElementById('confirmation5').checked = false;
         document.getElementById('btn5').disabled = true;
         centers5.selectedIndex = 0;
@@ -1923,6 +1936,7 @@ function submitReturnNotice() {
   google.script.run
     .withSuccessHandler(function(r) {
       document.getElementById('loadingData').classList.toggle('invisible');
+      if (isMissingFields(r)) { document.getElementById('btn3').disabled = false; return missingFields(); }
       document.getElementById('question3').selectedIndex = 0;
       toggleReturnFields();
       if (r === 'DUPLICATE') return alreadySent();

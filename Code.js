@@ -34,6 +34,12 @@ function getUserInformation(){
   return data;
 }
 
+// The person's center from their profile (Data col C), used when the page sends an empty center.
+function profileCenter_(id) {
+  var row = getData(String(id == null ? '' : id).trim());
+  return row ? String(row[2] == null ? '' : row[2]).trim() : '';
+}
+
 function getData(keyword){
   let info = getUserInformation(); // read the Information sheet only once
   let indexID = info.map(d => d[1]).indexOf(keyword);
@@ -82,6 +88,11 @@ function isDuplicate_(sheet, row, cancelCol, keyCols) {
 // write(sheet) is optional (default appendRow); if it returns a value (e.g. 'LIMIT_REACHED') that is returned.
 // Returns true when saved, 'DUPLICATE' when not. keyCols: see isDuplicate_.
 function saveOnce_(sheetName, row, cancelCol, write, keyCols) {
+  // Never write an incomplete row (2026-12-07): ID (C), center (D) and every compared field must be filled.
+  // In ID-2026 the ID comes from the browser; an empty one used to be saved and had to be fixed by hand.
+  var need = (keyCols || row.slice(2).map(function (_, i) { return i + 3; })).concat([3, 4]);
+  var missing = need.filter(function (c, i, a) { return a.indexOf(c) === i && String(row[c - 1] == null ? '' : row[c - 1]).trim() === ''; });
+  if (missing.length) return 'MISSING_FIELDS:' + missing.map(function (c) { return String.fromCharCode(64 + c); }).join(',');
   // Never read the sheet after the write here: the first read after a change waits for the whole recalculation.
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -102,6 +113,7 @@ function saveData(obj){
   // whole recalculation (~49 s measured in ID 2026 on 2026-12-03), a write doesn't.
   let emailSettings = getEmailSettings();
 
+  obj.centers = String(obj.centers == null ? '' : obj.centers).trim() || profileCenter_(obj.id); // never save an empty center
   var saved = saveOnce_('Permission', [new Date(),obj.name,obj.id,obj.centers,obj.date,obj.shift,obj.period], 16);
   if (saved !== true) return saved;
 
@@ -183,6 +195,7 @@ function saveData(obj){
 
 function saveData2(obj){
   let emailSettings = getEmailSettings(); // before the write (see saveData)
+  obj.centers2 = String(obj.centers2 == null ? '' : obj.centers2).trim() || profileCenter_(obj.id2);
   var saved = saveOnce_('SickLeave', [new Date(),obj.name2,obj.id2,obj.centers2,obj.date2,obj.question2,obj.numberOf2,obj.question2b], 16);
   if (saved !== true) return saved;
 
@@ -267,6 +280,7 @@ function saveData3(obj){
   let pdfID;
   let sheet = ss.getSheetByName('Vacation');
   let lastRow;
+  obj.centers3 = String(obj.centers3 == null ? '' : obj.centers3).trim() || profileCenter_(obj.id3);
   let newRow = [timestamp, obj.name3, obj.id3, obj.centers3, obj.question3, obj.fromDate, obj.to, obj.numberOf3, obj.question3b];
   // Duplicate check first (col U = cancel flag), then the عرضي limit and the write, all under the lock.
   let saved = saveOnce_('Vacation', newRow, 21, function () {
@@ -479,6 +493,7 @@ function saveReturnNotice(obj) {
   let sheet = ss.getSheetByName('EqrarAwdah');
   let lastRow;
   let newRow = [timestamp].concat(vacRow.slice(1, 8), [obj.dueDate, obj.code], vacRow.slice(10, 24));
+  if (!String(newRow[3]).trim()) newRow[3] = profileCenter_(obj.id); // the copied Vacation row had no center
   // Same person + same Code + same Due Date already filed -> nothing written, no PDF (user's rule 2026-12-02,
   // replaces the earlier "duplicates append"; a corrected Due Date is still accepted). Only C/I/J are compared:
   // the other columns are copies of the Vacation row and can change later (e.g. approval status).
