@@ -725,3 +725,4 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 - **2026-12-07 deploy.sh:** a new first step runs every tests/*.test.js and stops before any push if one fails (after the @68 incident).
 
 **Session end (2026-12-07):** live @71. Missing ID/Center fixed (server guard + profile center); deploy.sh runs tests first. Open: repair 17 old empty IDs (needs an OK), 400-name limit, old duplicate review.
+- **2026-12-09 deploy.sh:** the online-editor check now compares with origin/main (last pushed = last deployed) instead of git HEAD, so local commits made before deploying are no longer mistaken for an online edit.

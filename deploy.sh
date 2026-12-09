@@ -8,14 +8,16 @@ DEPLOY_ID=AKfycbwO-l0_SHLjh7mWaKIC2Ot2mis8NnCXP6551Eb9OvgpvqA0gmoAKHaTeQOtix5VpD
 FILES="Code.js index.html Tour.html appsscript.json" # same allow-list as .claspignore
 
 # Stop if someone edited in the online Apps Script editor since the last deploy: the online copy must
-# equal the last committed version (git HEAD), or this push would silently overwrite their edit.
+# equal the last PUSHED version (origin/main = what the last deploy pushed), or this push would overwrite their
+# edit. (Not git HEAD: local commits made before deploying would look like an online edit.)
 check_online_matches_git() {
   local tmp; tmp=$(mktemp -d)
   cp .clasp.json "$tmp/"
   (cd "$tmp" && clasp pull >/dev/null)
   local changed=""
+  git fetch -q origin main 2>/dev/null || true
   for f in $FILES; do
-    git show "HEAD:$f" | diff -q - "$tmp/$f" >/dev/null 2>&1 || changed="$changed $f"
+    git show "origin/main:$f" | diff -q - "$tmp/$f" >/dev/null 2>&1 || changed="$changed $f"
   done
   rm -rf "$tmp"
   if [ -n "$changed" ]; then
