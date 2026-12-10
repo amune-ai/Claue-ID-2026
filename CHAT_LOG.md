@@ -766,3 +766,5 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 - **2026-12-10 Attendance:** rows "Total Start Permissions Per/Month" (data3), "Total End Permissions Per/Month" (data4) and "Total Sick Leaves Submitted Per/Month" (data6) hidden with style="display:none" (cells kept for the profile loop). tests/attendance.test.js; same as ID 2027 @82.
 
 **Session end (2026-12-10):** live @76 (attendance rows hidden). Offered: escape the Khafarat text. Open: real upload tests, "Contact the Admin" rule only if wanted, 17 old empty IDs, 400-name limit, old duplicate review.
+
+- **2026-12-10:** "Total Sick Leaves Submitted Per/Month" row brought back (user's request); Start/End permissions per month stay hidden.

@@ -5,6 +5,6 @@
 const fs = require('fs'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
 const row = id => { const i = html.indexOf('id="' + id + '"'); assert.ok(i > -1, id + ' exists'); return html.slice(html.lastIndexOf('<tr', i), i); };
-for (const id of ['data3', 'data4', 'data6']) assert.match(row(id), /^<tr style="display:none">/, id + ' row hidden');
-for (const id of ['data5', 'data7', 'data8', 'data9']) assert.doesNotMatch(row(id), /display:none/, id + ' row visible');
+for (const id of ['data3', 'data4']) assert.match(row(id), /^<tr style="display:none">/, id + ' row hidden');
+for (const id of ['data5', 'data6', 'data7', 'data8', 'data9']) assert.doesNotMatch(row(id), /display:none/, id + ' row visible');
 console.log('attendance tests passed');
