@@ -1178,6 +1178,13 @@
       showConfirmButton: true
     });
   }
+  // Khafarat line "dd/mm/yyyy Center Am": true only if that date is in now's month AND year (2026-12-10:
+  // before, only the month was compared, so e.g. December 2025 was highlighted in December 2026 too).
+  function isCurrentMonth(text, now) {
+    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(text || '').trim());
+    return !!m && +m[2] === now.getMonth() + 1 && +m[3] === now.getFullYear();
+  }
+
   function setData(){
     let confirm = document.getElementById('confirm');
     confirm.innerHTML = '<i>Loading...</i>';
@@ -1225,13 +1232,8 @@
                         // Breaking data based on the '-' sign and adding new lines
                         let parts = splitData[1].split(' - ');
                         parts.forEach(part => {
-                            // Extract the month from the date part
-                            let datePart = part.split(' ')[0];
-                            let month = parseInt(datePart.split('/')[1]); // Assumes format is DD/MM/YYYY
-                            // Get the current month
-                            let currentMonth = new Date().getMonth() + 1; // JavaScript months are 0-11
-                            // Check if the month matches the current month
-                            if (month === currentMonth) {
+                            // Highlight only duties in the current month AND year (dates are dd/mm/yyyy)
+                            if (isCurrentMonth(part, new Date())) {
                                 formattedData += '<span style="color:red;">' + part + '</span><br>';
                             } else {
                                 formattedData += part + '<br>';
