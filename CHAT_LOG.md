@@ -748,3 +748,5 @@ No code changes pending; this entry committed and pushed. Live stays @67.
   - uploadSickLeavePdf / uploadVacationPdf / uploadEqrarAwdahPdf take (…, key, civilId).
   - The name and ID still come from the page in ID-2026 (no sessions).
 - New tests: upload-parser, upload-decide, upload-name. All test files pass.
+
+**Session end (2026-12-10):** live @72 (smart upload). Open: real upload tests, "Contact the Admin" rule only if wanted, 17 old empty IDs, 400-name limit, old duplicate review.
