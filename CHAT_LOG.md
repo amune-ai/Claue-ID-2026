@@ -760,3 +760,5 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 **Session end (2026-12-10):** live @74 (Khafarat month+year). Offered: escape the Khafarat text. Open: real upload tests, "Contact the Admin" rule only if wanted, 17 old empty IDs, 400-name limit, old duplicate review.
 
 - **2026-12-10 Khafarat order:** newest → oldest (newestFirst, dd/mm/yyyy; undated lines last). tests/khafarat.test.js extended; same as ID 2027 @81.
+
+**Session end (2026-12-10):** live @75 (Khafarat newest → oldest + month/year highlight). Offered: escape the Khafarat text. Open: real upload tests, "Contact the Admin" rule only if wanted, 17 old empty IDs, 400-name limit, old duplicate review.
