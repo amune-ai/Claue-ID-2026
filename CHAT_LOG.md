@@ -768,3 +768,5 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 **Session end (2026-12-10):** live @76 (attendance rows hidden). Offered: escape the Khafarat text. Open: real upload tests, "Contact the Admin" rule only if wanted, 17 old empty IDs, 400-name limit, old duplicate review.
 
 - **2026-12-10:** "Total Sick Leaves Submitted Per/Month" row brought back (user's request); Start/End permissions per month stay hidden.
+
+**Session end (2026-12-10):** live @77 (monthly sick leaves back). Offered: escape the Khafarat text. Open: real upload tests, "Contact the Admin" rule only if wanted, 17 old empty IDs, 400-name limit, old duplicate review.
