@@ -1679,6 +1679,7 @@ google.script.run
           // }
         }
         question3.selectedIndex = 0;
+        syncArdaDates();
     })
     .withFailureHandler((error) => {
         document.getElementById('loadingData').classList.toggle('invisible');
@@ -1879,6 +1880,8 @@ function activateSubmit6(){
 };
 // إعلام عودة: swap the Vacation popup between its normal fields and the return-notice fields.
 function toggleReturnFields() {
+  syncArdaDates();
+  if (document.getElementById('from').value) ctDate(); // refresh "Number of days" when the type changes
   var isReturn = document.getElementById('question3').value === 'إعلام عودة';
   document.querySelectorAll('#exampleModal3 .vac-normal').forEach(function(el) { el.style.display = isReturn ? 'none' : ''; });
   document.querySelectorAll('#exampleModal3 .vac-return').forEach(function(el) { el.style.display = isReturn ? '' : 'none'; });
@@ -1957,7 +1960,15 @@ function submitReturnNotice() {
     .saveReturnNotice({id: document.getElementById('idStorage').innerHTML, code: code, dueDate: dueDate});
 }
 
+// Vacation (عرضي) is one day: "To" = "From" and is locked; any other type unlocks "To" (user's request 2026-12-10).
+function syncArdaDates(){
+  var to = document.getElementById('to');
+  var arda = document.getElementById('question3').value === 'Vacation (عرضي)';
+  if (arda) to.value = document.getElementById('from').value;
+  to.disabled = arda;
+}
 function ctDate(){
+  syncArdaDates();
   // console.log('value: '+e.target.value);
   let dt1 = new Date (document.getElementById('from').value).getTime();
   let dt2 = new Date (document.getElementById('to').value).getTime();
