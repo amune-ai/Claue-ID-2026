@@ -16,4 +16,12 @@ assert.strictEqual(isCurrentMonth('no date here', now), false);
 assert.strictEqual(isCurrentMonth('', now), false);
 // the Khafarat renderer uses it
 assert.match(html, /if \(isCurrentMonth\(part, new Date\(\)\)\) \{/);
+// newest to oldest (2026-12-10)
+const b = html.indexOf('function newestFirst('); assert.ok(b > -1, 'newestFirst exists');
+let j = html.indexOf('{', b), dep = 0; for (; j < html.length; j++) { if (html[j] === '{') dep++; else if (html[j] === '}' && --dep === 0) break; }
+const newestFirst = new Function(html.slice(b, j + 1) + '; return newestFirst;')();
+assert.deepStrictEqual(newestFirst(['05/12/2026 Riqqa Am', '21/11/2025 Adan Hospital PM', '15/12/2026 Fintas Pm', 'no date', '01/01/2027 Adan Hospital AM', '3/12/2026 X']),
+  ['01/01/2027 Adan Hospital AM', '15/12/2026 Fintas Pm', '05/12/2026 Riqqa Am', '3/12/2026 X', '21/11/2025 Adan Hospital PM', 'no date']);
+assert.deepStrictEqual(newestFirst([]), []);
+assert.match(html, /let parts = newestFirst\(splitData\[1\]\.split\(' - '\)\);/, 'the renderer sorts the duties');
 console.log('khafarat tests passed');

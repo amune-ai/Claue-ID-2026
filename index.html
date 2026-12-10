@@ -1180,6 +1180,13 @@
   }
   // Khafarat line "dd/mm/yyyy Center Am": true only if that date is in now's month AND year (2026-12-10:
   // before, only the month was compared, so e.g. December 2025 was highlighted in December 2026 too).
+  // Khafarat lines sorted by their dd/mm/yyyy date, newest first (2026-12-10); lines without a date go last, in order.
+  function newestFirst(parts) {
+    var key = function (t) { var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(t || '').trim()); return m ? (+m[3]) * 10000 + (+m[2]) * 100 + (+m[1]) : -1; };
+    return parts.map(function (t, i) { return { t: t, k: key(t), i: i }; })
+      .sort(function (a, b) { return b.k - a.k || a.i - b.i; })
+      .map(function (x) { return x.t; });
+  }
   function isCurrentMonth(text, now) {
     var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(text || '').trim());
     return !!m && +m[2] === now.getMonth() + 1 && +m[3] === now.getFullYear();
@@ -1230,7 +1237,7 @@
                     let formattedData = splitData[0] + '<br>';
                     if (splitData[1]) {
                         // Breaking data based on the '-' sign and adding new lines
-                        let parts = splitData[1].split(' - ');
+                        let parts = newestFirst(splitData[1].split(' - '));
                         parts.forEach(part => {
                             // Highlight only duties in the current month AND year (dates are dd/mm/yyyy)
                             if (isCurrentMonth(part, new Date())) {
