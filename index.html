@@ -2659,6 +2659,9 @@ function submitSickLeaveUpload() {
   var btn7 = document.getElementById('btn7');
   btn7.disabled = true; // guards against duplicate rows from a double-click while the upload is in flight
 
+  // Smart upload: recognise the PDF first; refuse a wrong template or someone else's form (nothing uploaded)
+  checkUploadPdf(file, 'sick').then(function(check) {
+  if (!check.ok) { btn7.disabled = false; return refuseUpload(check.message); }
   var reader = new FileReader();
   reader.onload = function() {
     var base64 = reader.result.split(',')[1];
@@ -2689,12 +2692,189 @@ function submitSickLeaveUpload() {
       .withFailureHandler(function(err) {
         document.getElementById('loadingData').classList.toggle('invisible');
         btn7.disabled = false;
-        handleRequestFailure(err);
+        uploadFailure(err);
       })
-      .uploadSickLeavePdf(base64, file.name, document.getElementById('name7').value, document.getElementById('idStorage').innerHTML, summary, code);
+      .uploadSickLeavePdf(base64, file.name, document.getElementById('name7').value, document.getElementById('idStorage').innerHTML, summary, code, check.key, check.civilId);
   };
   reader.readAsDataURL(file);
+  });
 }
+
+// ===== Smart PDF upload (2026-12-09): recognise the template before uploading =====
+// The parser block below is copied UNCHANGED from project "QR-Code-Reader-SickLeave-Vacation-Eqrar-Awdah"
+// (tests/upload-parser.test.js runs it with that project's real sample forms).
+const RENDER_WIDTH = 1800; // px the PDF page is drawn at for the QR and OCR (bigger = slower, sharper)
+    // <parser> (tests/upload-parser.test.js runs this block in node)
+    // items = [{s: text, x, y, w: width}] with y growing upwards: PDF text, or OCR of a photo.
+    // The parsers use positions, not the Arabic labels, so a badly read label does not matter.
+    const isDate = i => /^\d{2}[\/-]\d{2}[\/-]\d{4}$/.test(i.s); // DD/MM/YYYY or DD-MM-YYYY
+    const iso = s => s.split(/[\/-]/).reverse().join('-');         // -> YYYY-MM-DD
+
+    // The leave line has two dates and the day count. Right to left: days, from date, to date.
+    // Returns the first such line from the top as {from, to, days, y}, or null.
+    function findLeaveLine(norm) {
+      for (const d of norm.filter(isDate).sort((a, b) => b.y - a.y)) {
+        const line = norm.filter(i => Math.abs(i.y - d.y) < 8).sort((a, b) => b.x - a.x);
+        const dates = line.filter(isDate);
+        const days = line.find(i => /^\d{1,3}$/.test(i.s));
+        if (dates.length >= 2 && days) return { from: iso(dates[0].s), to: iso(dates[1].s), days: days.s, y: d.y };
+      }
+      return null;
+    }
+
+    // Templates 1 + 2 (MOH sick leave). qrY = top of the QR code. Only the part above the QR
+    // is read, so the yearly-total line under the QR is never used.
+    // Returns {civilId, treatmentNo, from, to, days} or null.
+    function parseSickLeave(items, qrY) {
+      const norm = items.map(i => ({ s: i.s.normalize('NFKC').trim(), x: i.x, y: i.y })).filter(i => i.y > qrY);
+      const civil = norm.find(i => /^\d{12}$/.test(i.s));
+      const treat = norm.find(i => /^\d{8}$/.test(i.s));
+      const { y, ...leave } = findLeaveLine(norm) || {};
+      return civil && y ? { civilId: civil.s, treatmentNo: treat ? treat.s : '', ...leave } : null;
+    }
+
+    // Templates 3 + 4 (MOH vacation request / اعلام عودة من الإجازة, no QR). Same layout; the title
+    // tells them apart and template 4 has تاريخ العودة on the line under the leave line.
+    // Template 5 (نموذج طلب إجازة (عارضة), no QR): same title start + "عارضة"; one date (the day off), no leave line.
+    // Their PDF text comes in pieces: single letters, and dates as "17" "-" "11" "-" "2026".
+    // Returns {docType: 'vacation'|'eqrarAwdah'|'vacationArda', civilId, from, to, days[, returnDate]} or null.
+    function parseLeaveForm(items) {
+      const pieces = items.map(i => ({ s: i.s.normalize('NFKC').replace(/ی/g, 'ي').replace(/ھ/g, 'ه').replace(/[إأآ]/g, 'ا').trim(), x: i.x, y: i.y, w: i.w || 0 }))
+        .filter(i => i.s).sort((a, b) => b.y - a.y || a.x - b.x);
+      // Title: Arabic pieces read right to left on each line (إ/أ/ا written as ا)
+      const rtl = y => pieces.filter(t => Math.abs(t.y - y) < 2).sort((a, b) => b.x - a.x).map(t => t.s).join('');
+      const titles = [...new Set(pieces.map(t => t.y))].map(rtl);
+      const docType = titles.some(t => t.includes('اعلامعودةمنالاجازة')) ? 'eqrarAwdah'
+                    : titles.some(t => t.includes('نموذجطلباجازة') && t.includes('عارضة')) ? 'vacationArda' // template 5, before 3
+                    : titles.some(t => t.includes('نموذجطلباجازة')) ? 'vacation' : '';
+      if (!docType) return null;
+      // Numbers: join touching pieces left to right ("17" "-" "11" "-" "2026" -> "17-11-2026")
+      const tokens = [];
+      for (const p of pieces) {
+        const last = tokens[tokens.length - 1];
+        if (last && Math.abs(last.y - p.y) < 2 && p.x - (last.x + last.w) < 1.5) {
+          last.s += p.s; last.w = p.x + p.w - last.x;
+        } else tokens.push({ ...p });
+      }
+      const civil = tokens.find(t => /^\d{12}$/.test(t.s));
+      if (docType === 'vacationArda') {
+        // Template 5: the day off is the first date from the top (in the request line); always 1 day
+        const day = tokens.filter(isDate).sort((a, b) => b.y - a.y)[0];
+        return civil && day ? { docType, civilId: civil.s, from: iso(day.s), to: iso(day.s), days: '1' } : null;
+      }
+      const { y, ...leave } = findLeaveLine(tokens) || {};
+      if (!civil || !y) return null;
+      const out = { docType, civilId: civil.s, ...leave };
+      if (docType === 'eqrarAwdah') {
+        // تاريخ العودة: the first date under the leave line
+        const ret = tokens.filter(t => isDate(t) && t.y < y - 2).sort((a, b) => b.y - a.y)[0];
+        if (!ret) return null;
+        out.returnDate = iso(ret.s);
+      }
+      return out;
+    }
+    // </parser>
+
+// Loads a script once: the PDF readers are only needed when someone uploads (keeps the app fast)
+var uploadLibs_ = {};
+function loadScript_(src) {
+  return uploadLibs_[src] || (uploadLibs_[src] = new Promise(function (ok, bad) {
+    var s = document.createElement('script');
+    s.src = src; s.onload = ok;
+    s.onerror = function () { delete uploadLibs_[src]; bad(new Error('could not load a reader')); };
+    document.head.appendChild(s);
+  }));
+}
+var PDFJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+var PDFJS_WORKER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+var JSQR_SRC = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+var TESSERACT_SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+// Reads page 1 of the PDF: its QR code ('' if none) and its text items (QR project's readPdf).
+// A photo saved as PDF has no text, so it is read with OCR (Tesseract, loaded only then).
+async function readPdf(file) {
+  var pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  var page = await pdf.getPage(1);
+  var items = (await page.getTextContent()).items.filter(function (i) { return i.str.trim(); })
+    .map(function (i) { return { s: i.str, x: i.transform[4], y: i.transform[5], w: i.width }; });
+  var vp = page.getViewport({ scale: RENDER_WIDTH / page.getViewport({ scale: 1 }).width });
+  var canvas = document.createElement('canvas');
+  canvas.width = vp.width; canvas.height = vp.height;
+  var ctx = canvas.getContext('2d');
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  var qr = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+  var qrTop = qr ? Math.min(qr.location.topLeftCorner.y, qr.location.topRightCorner.y) : 0;
+  if (!items.length) {
+    await loadScript_(TESSERACT_SRC);
+    var ocr = (await Tesseract.recognize(canvas, 'eng')).data;
+    items = ocr.words.map(function (w) { return { s: w.text, x: w.bbox.x0, y: -(w.line.bbox.y0 + w.line.bbox.y1) / 2 }; });
+    return { items: items, qr: qr ? qr.data : '', qrY: -qrTop, ocr: true };
+  }
+  return { items: items, qr: qr ? qr.data : '', qrY: vp.convertToPdfPoint(0, qrTop)[1] };
+}
+// Reads the chosen PDF and decides if it may be uploaded for this category ('sick' | 'vacation' | 'eqrarawdah')
+async function checkUploadPdf(file, category) {
+  Swal.fire({ title: 'Reading the PDF…', allowOutsideClick: false, didOpen: function () { Swal.showLoading(); } });
+  try {
+    await loadScript_(PDFJS_SRC);
+    await loadScript_(JSQR_SRC);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
+    var res = await readPdf(file);
+    var d = decideUpload(category, classifyPdf(res), document.getElementById('data16').textContent);
+    Swal.close();
+    return d;
+  } catch (e) {
+    Swal.close();
+    return { ok: false, message: 'This PDF could not be read. Please try again or upload a clearer PDF.' };
+  }
+}
+// Shows why an upload was refused (nothing was uploaded)
+function escUpload_(t) { return String(t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function refuseUpload(message) {
+  Swal.fire({
+    title: 'Not uploaded',
+    html: '<video autoplay muted playsinline style="width:160px;height:160px;object-fit:contain;display:block;margin:0 auto 8px;" src="' + NO_VIDEO + '"></video><div>' + escUpload_(message) + '</div>',
+    showConfirmButton: true
+  });
+}
+// Server refusal ("UPLOAD_REFUSED: …") is shown as is; anything else as before
+function uploadFailure(err) {
+  var msg = String(err && err.message ? err.message : err);
+  var i = msg.indexOf('UPLOAD_REFUSED:');
+  if (i > -1) return refuseUpload(msg.slice(i + 'UPLOAD_REFUSED:'.length).trim());
+  handleRequestFailure(err);
+}
+
+// <upload-decide> (tests/upload-decide.test.js runs this block in node)
+// Which template is this PDF? Same rules as the QR project: sick leave = QR "CP" + treatment number
+// (text PDF = Sahel = sickLeave1, photo PDF read by OCR = sickLeave2); vacation / إعلام عودة = their title.
+// res = what readPdf returns. Returns {key, civilId} or {error: 'qr' | 'unknown'}.
+function classifyPdf(res) {
+  if (res.qr && res.qr.indexOf('CP') === 0) {
+    var d = parseSickLeave(res.items, res.qrY);
+    if (!d) return { error: 'unknown' };
+    if (res.qr !== 'CP' + d.treatmentNo) return { error: 'qr' };
+    return { key: res.ocr ? 'sickLeave2' : 'sickLeave1', civilId: d.civilId };
+  }
+  var f = !res.qr && parseLeaveForm(res.items);
+  return f ? { key: f.docType, civilId: f.civilId } : { error: 'unknown' };
+}
+// Upload category (as in the upload choice) -> the templates it accepts
+var UPLOAD_KEYS = { sick: ['sickLeave1', 'sickLeave2'], vacation: ['vacation', 'vacationArda'], eqrarawdah: ['eqrarAwdah'] }; // vacationArda = template 5 (عارضة), only for an عرضي vacation (server)
+var UPLOAD_FORM_NAME = { sickLeave1: 'Sick Leave', sickLeave2: 'Sick Leave', vacation: 'Vacation', vacationArda: 'عرضي (عارضة)', eqrarAwdah: 'إعلام عودة' };
+var UPLOAD_CATEGORY_NAME = { sick: 'Sick Leave', vacation: 'Vacation', eqrarawdah: 'اقرار عودة' };
+// Does the recognised form fit the chosen category, and is it the user's own Civil ID?
+// Returns {ok: true, key, civilId} or {ok: false, message}.
+function decideUpload(category, cls, profileCivil) {
+  var chosen = UPLOAD_CATEGORY_NAME[category];
+  if (cls.error === 'qr') return { ok: false, message: 'The QR code on this sick leave does not match its treatment number. Please upload the original PDF.' };
+  if (cls.error) return { ok: false, message: 'This PDF is not a recognised ' + chosen + ' form. Please upload the correct PDF.' };
+  if (UPLOAD_KEYS[category].indexOf(cls.key) < 0) return { ok: false, message: 'This PDF is a ' + UPLOAD_FORM_NAME[cls.key] + ' form, but you chose ' + chosen + '. Please choose the right file.' };
+  var mine = String(profileCivil == null ? '' : profileCivil).trim();
+  if (!mine) return { ok: false, message: 'Your Civil ID is missing from your profile. Contact the Admin.' };
+  if (String(cls.civilId) !== mine) return { ok: false, message: 'This form belongs to Civil ID ' + cls.civilId + ', not yours (' + mine + '). Please upload your own form.' };
+  return { ok: true, key: cls.key, civilId: cls.civilId };
+}
+// </upload-decide>
 
 function routeUploadChoice() {
   var choice = document.getElementById('uploadChoice8').value;
@@ -2772,6 +2952,9 @@ function submitVacationUpload() {
   var btn9 = document.getElementById('btn9');
   btn9.disabled = true; // guards against duplicate rows from a double-click while the upload is in flight
 
+  // Smart upload: recognise the PDF first; refuse a wrong template or someone else's form (nothing uploaded)
+  checkUploadPdf(file, 'vacation').then(function(check) {
+  if (!check.ok) { btn9.disabled = false; return refuseUpload(check.message); }
   var reader = new FileReader();
   reader.onload = function() {
     var base64 = reader.result.split(',')[1];
@@ -2802,11 +2985,12 @@ function submitVacationUpload() {
       .withFailureHandler(function(err) {
         document.getElementById('loadingData').classList.toggle('invisible');
         btn9.disabled = false;
-        handleRequestFailure(err);
+        uploadFailure(err);
       })
-      .uploadVacationPdf(base64, file.name, document.getElementById('name9').value, document.getElementById('idStorage').innerHTML, summary, code);
+      .uploadVacationPdf(base64, file.name, document.getElementById('name9').value, document.getElementById('idStorage').innerHTML, summary, code, check.key, check.civilId);
   };
   reader.readAsDataURL(file);
+  });
 }
 
 function prepEqrarAwdahUpload() {
@@ -2870,6 +3054,9 @@ function submitEqrarAwdahUpload() {
   var btn10 = document.getElementById('btn10');
   btn10.disabled = true; // guards against duplicate rows from a double-click while the upload is in flight
 
+  // Smart upload: recognise the PDF first; refuse a wrong template or someone else's form (nothing uploaded)
+  checkUploadPdf(file, 'eqrarawdah').then(function(check) {
+  if (!check.ok) { btn10.disabled = false; return refuseUpload(check.message); }
   var reader10 = new FileReader();
   reader10.onload = function() {
     var base64 = reader10.result.split(',')[1];
@@ -2900,11 +3087,12 @@ function submitEqrarAwdahUpload() {
       .withFailureHandler(function(err) {
         document.getElementById('loadingData').classList.toggle('invisible');
         btn10.disabled = false;
-        handleRequestFailure(err);
+        uploadFailure(err);
       })
-      .uploadEqrarAwdahPdf(base64, file.name, document.getElementById('name10').value, document.getElementById('idStorage').innerHTML, summary, code);
+      .uploadEqrarAwdahPdf(base64, file.name, document.getElementById('name10').value, document.getElementById('idStorage').innerHTML, summary, code, check.key, check.civilId);
   };
   reader10.readAsDataURL(file);
+  });
 }
 </script>
 <script>

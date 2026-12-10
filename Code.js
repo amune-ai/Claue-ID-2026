@@ -1499,6 +1499,63 @@ function assertValidPdfBytes(bytes) {
   }
 }
 
+// ===== Smart PDF upload (2026-12-09; spec docs/superpowers/specs/2026-12-09-smart-pdf-upload-design.md) =====
+// The page recognises the template (QR project's parsers) and sends its key + the Civil ID it read.
+// The server re-checks both and names the file itself: "<Type>, <Name>, <DD-MM-YYYY>, <Code>.pdf".
+var UPLOAD_KEYS_ = { sick: ['sickLeave1', 'sickLeave2'], vacation: ['vacation', 'vacationArda'], eqrarawdah: ['eqrarAwdah'] };
+// Refuses (nothing saved) if the template doesn't fit the category or the Civil ID isn't the user's (Data col Q).
+function assertUploadForm_(category, key, civilId, id) {
+  if ((UPLOAD_KEYS_[category] || []).indexOf(String(key)) < 0) throw new Error('UPLOAD_REFUSED: This PDF does not match the chosen upload type.');
+  var row = getData(String(id));
+  var mine = row ? String(row[16] == null ? '' : row[16]).trim() : '';
+  if (!mine || String(civilId == null ? '' : civilId).trim() !== mine) throw new Error('UPLOAD_REFUSED: This form does not belong to your Civil ID.');
+}
+// Strict (user's choice 2026-12-10): an عرضي vacation needs template 5 (نموذج طلب إجازة عارضة, key vacationArda);
+// every other vacation needs template 3 (the normal vacation form).
+function assertVacationKind_(key, code, id) {
+  var v = findVacationRow_(code, id);
+  var arda = !!v && String(v[4]).trim() === 'Vacation (عرضي)';
+  if (arda && key !== 'vacationArda') throw new Error('UPLOAD_REFUSED: The chosen vacation is عرضي: please upload the عارضة form (نموذج طلب إجازة عارضة).');
+  if (!arda && key === 'vacationArda') throw new Error('UPLOAD_REFUSED: This is an عارضة (عرضي) form, but the chosen vacation is not عرضي.');
+}
+// A date cell or text as DD-MM-YYYY
+function ddmmyyyy_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, ss.getSpreadsheetTimeZone(), 'dd-MM-yyyy');
+  var t = String(v == null ? '' : v).trim(), m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  if (m) return m[3] + '-' + m[2] + '-' + m[1];
+  m = /^(\d{2})[\/-](\d{2})[\/-](\d{4})/.exec(t);
+  return m ? m[1] + '-' + m[2] + '-' + m[3] : t;
+}
+// The LAST row of a tab whose code column holds this code and whose col C is this ID (TextFinder, no full read)
+function latestRowByCode_(sheetName, codeCol, code, id) {
+  var sh = ss.getSheetByName(sheetName), n = sh.getLastRow() - 1, w = sh.getLastColumn();
+  if (n < 1 || !String(code).trim()) return null;
+  var hits = sh.getRange(2, codeCol, n, 1).createTextFinder(String(code).trim()).matchEntireCell(true).findAll();
+  for (var i = hits.length - 1; i >= 0; i--) {
+    var r = sh.getRange(hits[i].getRow(), 1, 1, w).getValues()[0];
+    if (String(r[codeCol - 1]).trim() === String(code).trim() && String(r[2]).trim() === String(id).trim()) return r;
+  }
+  return null;
+}
+// "<Type>, <Name>, <DD-MM-YYYY>, <Code>.pdf" with the leave's own date (user's choice 2026-12-09)
+function uploadName_(category, key, code, id, name) {
+  var type, date = '';
+  if (category === 'sick') {
+    type = key === 'sickLeave1' ? 'SickleaveSahel' : 'Sickleave';
+    var s = latestRowByCode_('SickLeave', 9, code, id); if (s) date = s[4];            // col E date, col I code
+  } else if (category === 'vacation') {
+    var v = findVacationRow_(code, id);
+    type = v && String(v[4]).trim() === 'Vacation (عرضي)' ? 'عرضي' : 'Vacation';        // col E type
+    if (v) date = v[5];                                                                // col F from-date
+  } else {
+    type = 'إعلام عودة';
+    var e = latestRowByCode_('EqrarAwdah', 10, code, id);                              // col J code
+    if (e) date = e[8];                                                                // col I due date
+    else { var v2 = findVacationRow_(code, id); if (v2) date = v2[6]; }                // else vacation to-date
+  }
+  return [type, name, ddmmyyyy_(date), String(code).trim()].join(', ') + '.pdf';
+}
+
 function upsertUploadRow(destSheet, code, rowValues) {
   var lastRow = destSheet.getLastRow();
   if (lastRow >= 2) {
@@ -1513,7 +1570,9 @@ function upsertUploadRow(destSheet, code, rowValues) {
   destSheet.appendRow(rowValues);
 }
 
-function uploadSickLeavePdf(base64Data, fileName, name, id, summary, code) {
+function uploadSickLeavePdf(base64Data, fileName, name, id, summary, code, key, civilId) {
+  assertUploadForm_('sick', key, civilId, id); // template fits the category + Civil ID = profile (Data col Q)
+  fileName = uploadName_('sick', key, code, id, name); // the server names the file, never the browser
   var bytes = Utilities.base64Decode(base64Data);
   assertValidPdfBytes(bytes);
   var blob = Utilities.newBlob(bytes, 'application/pdf', fileName);
@@ -1549,7 +1608,10 @@ function getVacationUploadSummaries(userId) {
   return result;
 }
 
-function uploadVacationPdf(base64Data, fileName, name, id, summary, code) {
+function uploadVacationPdf(base64Data, fileName, name, id, summary, code, key, civilId) {
+  assertUploadForm_('vacation', key, civilId, id); // template fits the category + Civil ID = profile (Data col Q)
+  assertVacationKind_(key, code, id);
+  fileName = uploadName_('vacation', key, code, id, name); // the server names the file, never the browser
   var bytes = Utilities.base64Decode(base64Data);
   assertValidPdfBytes(bytes);
   var blob = Utilities.newBlob(bytes, 'application/pdf', fileName);
@@ -1564,7 +1626,9 @@ function uploadVacationPdf(base64Data, fileName, name, id, summary, code) {
 
 // اقرار عودة upload: same dropdown source as uploadVacationPdf (Vacation!BS/J via
 // getVacationUploadSummaries), different Drive folder + destination tab.
-function uploadEqrarAwdahPdf(base64Data, fileName, name, id, summary, code) {
+function uploadEqrarAwdahPdf(base64Data, fileName, name, id, summary, code, key, civilId) {
+  assertUploadForm_('eqrarawdah', key, civilId, id); // template fits the category + Civil ID = profile (Data col Q)
+  fileName = uploadName_('eqrarawdah', key, code, id, name); // the server names the file, never the browser
   var bytes = Utilities.base64Decode(base64Data);
   assertValidPdfBytes(bytes);
   var blob = Utilities.newBlob(bytes, 'application/pdf', fileName);

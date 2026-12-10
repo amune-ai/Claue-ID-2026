@@ -726,3 +726,25 @@ No code changes pending; this entry committed and pushed. Live stays @67.
 
 **Session end (2026-12-07):** live @71. Missing ID/Center fixed (server guard + profile center); deploy.sh runs tests first. Open: repair 17 old empty IDs (needs an OK), 400-name limit, old duplicate review.
 - **2026-12-09 deploy.sh:** the online-editor check now compares with origin/main (last pushed = last deployed) instead of git HEAD, so local commits made before deploying are no longer mistaken for an online edit.
+
+---
+
+## 2026-12-10 — Smart PDF upload ported from ID 2027 (@77/@78)
+
+**User** (via the ID 2027 session)
+> Do the latest modifications of ID 2027 in ID 2026.
+
+**Claude**
+- Ported the smart upload (the "Contact the Admin" login rule stays ID 2027-only, as the user asked then).
+- **index.html:**
+  - the QR project's parser block (identical, incl. template 5 عارضة);
+  - classifyPdf / decideUpload;
+  - lazy pdf.js / jsQR / Tesseract; readPdf, checkUploadPdf, refuseUpload (own escUpload_, since the page has no esc()), uploadFailure;
+  - the 3 upload flows check the PDF first (wrong template / not your Civil ID / unreadable → refused, nothing uploaded) and pass key + civilId.
+- **Code.js:**
+  - assertUploadForm_ (template ↔ category; Civil ID = Data col Q via getData);
+  - assertVacationKind_ (strict: عرضي vacation ⇔ عارضة form);
+  - uploadName_ "<Type>, <Name>, <DD-MM-YYYY>, <Code>.pdf" (the leave's own date);
+  - uploadSickLeavePdf / uploadVacationPdf / uploadEqrarAwdahPdf take (…, key, civilId).
+  - The name and ID still come from the page in ID-2026 (no sessions).
+- New tests: upload-parser, upload-decide, upload-name. All test files pass.
